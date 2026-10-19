@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Clock3, CornerDownRight, Ellipsis, Flag, Minus, Plus, RotateCcw, Save, Send, ShieldAlert, Sparkles, Swords, Target, Trash2, Volume2, VolumeX, Whistle } from 'lucide-react';
+import { Clock3, CornerDownRight, Ellipsis, Flag, MessageCircle, Minus, Plus, RotateCcw, Save, Send, ShieldAlert, Sparkles, Swords, Target, Trash2, Volume2, VolumeX, Whistle } from 'lucide-react';
 import './App.css';
 
 type TeamKey = 'teamA' | 'teamB';
@@ -10,6 +10,7 @@ type PenaltyOutcome = 'scored' | 'saved' | 'missed';
 type FreeKickType = 'direct' | 'indirect';
 type FreeKickOutcome = 'goal' | 'saved' | 'missed' | 'blocked';
 type ChatMessage = { role: 'user' | 'assistant'; text: string };
+type RecapEvent = { timestamp: string; event: string };
 type Member = { id: number; name: string; number: string; team: TeamKey };
 type MatchEvent = {
   id: number;
@@ -30,7 +31,7 @@ type MatchEvent = {
   isOutcome?: boolean;
   relatedEventId?: number;
 };
-type PendingEvent = { id: number; team: TeamKey; tone: EventTone; label: string; freeKickType?: FreeKickType; penaltyOutcome?: PenaltyOutcome; freeKickOutcome?: FreeKickOutcome; isOutcome?: boolean; hasRecordedOutcome?: boolean; resultMinute?: string };
+type PendingEvent = { id: number; team: TeamKey; tone: EventTone; label: string; memberId?: number; freeKickType?: FreeKickType; penaltyOutcome?: PenaltyOutcome; freeKickOutcome?: FreeKickOutcome; isOutcome?: boolean; hasRecordedOutcome?: boolean; resultMinute?: string };
 type MatchSnapshot = {
   id: number;
   savedAt: string;
@@ -86,8 +87,14 @@ function eventStatDeltas(event: MatchEvent): { team: TeamKey; stat: keyof MatchS
   if (event.tone === 'save') add(event.team, 'saves');
   if (event.tone === 'foul') add(event.team, 'fouls');
   if (event.tone === 'yellow' || event.tone === 'red') add(event.team, event.tone);
-  if (event.tone === 'corner') add(event.team, 'corners');
-  if (event.tone === 'goalKick') add(event.team, 'goalKicks');
+  if (event.tone === 'corner') {
+    if (event.isOutcome && !event.isDisallowedGoal) add(event.team, 'goals');
+    else if (!event.isOutcome) add(event.team, 'corners');
+  }
+  if (event.tone === 'goalKick') {
+    if (event.isOutcome && !event.isDisallowedGoal) add(event.team, 'goals');
+    else if (!event.isOutcome) add(event.team, 'goalKicks');
+  }
   if (event.tone === 'freeKick') {
     if (event.isOutcome || event.freeKickOutcome !== undefined) {
       if (event.freeKickOutcome === 'goal' && !event.isDisallowedGoal) {
@@ -144,8 +151,9 @@ function EventMemberDialog({ pending, teamName, opposingName, members, opposingM
   const [penaltyOutcome, setPenaltyOutcome] = useState<PenaltyOutcome>(pending.penaltyOutcome ?? 'scored');
   const [freeKickType, setFreeKickType] = useState<FreeKickType>(pending.freeKickType ?? 'direct');
   const [freeKickOutcome, setFreeKickOutcome] = useState<FreeKickOutcome>(pending.freeKickOutcome ?? 'missed');
-  const [selectedId, setSelectedId] = useState<number | null>(members[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<number | null>(pending.memberId ?? (pending.tone === 'corner' || pending.tone === 'goalKick' ? null : members[0]?.id ?? null));
   const isGoalEvent = pending.tone === 'goal';
+  const isCornerOrGoalKick = pending.tone === 'corner' || pending.tone === 'goalKick';
   const isDefendingPlayer = (isGoalEvent && ownGoal) || (pending.tone === 'penalty' && penaltyOutcome === 'saved') || (pending.tone === 'freeKick' && freeKickOutcome === 'saved');
   const activeMembers = isDefendingPlayer ? opposingMembers : members;
   const activeTeamName = isDefendingPlayer ? opposingName : teamName;
@@ -155,12 +163,18 @@ function EventMemberDialog({ pending, teamName, opposingName, members, opposingM
     setSelectedId((value ? opposingMembers : members)[0]?.id ?? null);
   };
 
-  const title = pending.tone === 'goal' ? 'Who scored?' : pending.tone === 'save' ? 'Who made the save?' : pending.tone === 'goalKick' ? 'Who took the goal kick?' : pending.tone === 'yellow' || pending.tone === 'red' ? 'Who received the card?' : pending.tone === 'penalty' ? penaltyOutcome === 'saved' ? 'Who saved the penalty?' : 'Who took the penalty?' : pending.tone === 'freeKick' ? freeKickOutcome === 'goal' ? 'Who scored from the free kick?' : freeKickOutcome === 'saved' ? 'Who saved the free kick?' : 'Who took the free kick?' : 'Who was involved?';
+  const title = pending.isOutcome && isCornerOrGoalKick
+    ? `Who scored from the ${pending.tone === 'corner' ? 'corner' : 'goal kick'}?`
+    : pending.tone === 'goal' ? 'Who scored?' : pending.tone === 'save' ? 'Who made the save?' : pending.tone === 'corner' ? 'Who took the corner?' : pending.tone === 'goalKick' ? 'Who took the goal kick?' : pending.tone === 'yellow' || pending.tone === 'red' ? 'Who received the card?' : pending.tone === 'penalty' ? penaltyOutcome === 'saved' ? 'Who saved the penalty?' : 'Who took the penalty?' : pending.tone === 'freeKick' ? freeKickOutcome === 'goal' ? 'Who scored from the free kick?' : freeKickOutcome === 'saved' ? 'Who saved the free kick?' : 'Who took the free kick?' : 'Who was involved?';
   const copy = pending.isOutcome
     ? 'This result has its own timestamp. Edit attribution without changing when it happened.'
     : pending.tone === 'penalty' || pending.tone === 'freeKick'
       ? 'The award is already timestamped. Save attribution now or record the later result as a separate event.'
-    : 'This event is already timestamped. Assign a player or own-goal status without changing its time.';
+      : isCornerOrGoalKick
+        ? pending.isOutcome
+          ? 'This goal has its own timestamp. Update the scorer or leave it unassigned.'
+          : 'The kick is timestamped. Pick the taker or leave it unassigned, then record a goal separately if one was scored.'
+    : 'This moment is timestamped already. Pick the player now, or leave it unassigned and come back later.';
 
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
@@ -187,12 +201,17 @@ function EventMemberDialog({ pending, teamName, opposingName, members, opposingM
           <label className="event-field">Free-kick type<select value={freeKickType} onChange={(event) => setFreeKickType(event.target.value as FreeKickType)}><option value="direct">Direct free kick</option><option value="indirect">Indirect free kick</option></select></label>
           <label className="event-field">Free-kick result<select value={freeKickOutcome} onChange={(event) => { setFreeKickOutcome(event.target.value as FreeKickOutcome); setSelectedId(null); }}><option value="goal">Goal scored</option><option value="saved">Saved by goalkeeper</option><option value="missed">Missed</option><option value="blocked">Blocked</option></select></label>
         </>}
-        {pending.hasRecordedOutcome && !pending.isOutcome && <p className="dialog-copy">Result already logged at {pending.resultMinute}. Select that timeline entry to edit its outcome.</p>}
-        <p className="picker-team-label">{isGoalEvent ? (ownGoal ? `Own goal by ${activeTeamName}` : `Scorer for ${activeTeamName}`) : pending.tone === 'freeKick' && freeKickOutcome === 'goal' ? `Scorer · ${activeTeamName}` : pending.tone === 'freeKick' && freeKickOutcome === 'saved' ? `Goalkeeper · ${activeTeamName}` : `Player for ${activeTeamName}`}</p>
+        {isCornerOrGoalKick && pending.hasRecordedOutcome && !pending.isOutcome && <p className="dialog-copy">A goal from this kick is already logged at {pending.resultMinute}.</p>}
+        {pending.hasRecordedOutcome && !pending.isOutcome && !isCornerOrGoalKick && <p className="dialog-copy">Result already logged at {pending.resultMinute}. Select that timeline entry to edit its outcome.</p>}
+        <p className="picker-team-label">{pending.isOutcome && isCornerOrGoalKick ? `Scorer · ${activeTeamName}` : isGoalEvent ? (ownGoal ? `Own goal by ${activeTeamName}` : `Scorer for ${activeTeamName}`) : pending.tone === 'freeKick' && freeKickOutcome === 'goal' ? `Scorer · ${activeTeamName}` : pending.tone === 'freeKick' && freeKickOutcome === 'saved' ? `Goalkeeper · ${activeTeamName}` : pending.tone === 'corner' ? `Corner taker · ${activeTeamName}` : pending.tone === 'goalKick' ? `Goal-kick taker · ${activeTeamName}` : `Player for ${activeTeamName}`}</p>
         {activeMembers.length === 0 ? (
           <p className="dialog-copy">No members on this team yet. You can leave the event unassigned.</p>
         ) : (
           <div className="member-picker">
+            {isCornerOrGoalKick && <label className={`member-option ${selectedId === null ? 'selected' : ''}`}>
+              <input type="radio" name="event-member" checked={selectedId === null} onChange={() => setSelectedId(null)} />
+              <span>Leave unassigned</span>
+            </label>}
             {activeMembers.map((member) => (
               <label className={`member-option ${selectedId === member.id ? 'selected' : ''}`} key={member.id}>
                 <input type="radio" name="event-member" checked={selectedId === member.id} onChange={() => setSelectedId(member.id)} />
@@ -202,10 +221,12 @@ function EventMemberDialog({ pending, teamName, opposingName, members, opposingM
           </div>
         )}
         <div className="dialog-actions">
-          <button className="dialog-cancel" onClick={onCancel}>Cancel</button>
+          <button className="dialog-cancel" onClick={onCancel}>Later</button>
           {(pending.tone === 'penalty' || pending.tone === 'freeKick') && <button className="dialog-cancel" onClick={() => onAssign(activeMembers.find((member) => member.id === selectedId), false, pending.isOutcome && pending.tone === 'penalty' ? penaltyOutcome : undefined, pending.tone === 'freeKick' ? freeKickType : undefined, pending.isOutcome && pending.tone === 'freeKick' ? freeKickOutcome : undefined)}>Save details</button>}
           {(pending.tone === 'penalty' || pending.tone === 'freeKick') && !pending.isOutcome && !pending.hasRecordedOutcome && <button className="dialog-confirm" onClick={() => onAssign(activeMembers.find((member) => member.id === selectedId), false, pending.tone === 'penalty' ? penaltyOutcome : undefined, pending.tone === 'freeKick' ? freeKickType : undefined, pending.tone === 'freeKick' ? freeKickOutcome : undefined, true)}>{pending.tone === 'penalty' ? `Record ${penaltyOutcome}` : `Record ${freeKickOutcome === 'goal' ? 'goal' : freeKickOutcome}`}</button>}
-          {pending.tone !== 'penalty' && pending.tone !== 'freeKick' && <button className="dialog-confirm" onClick={() => onAssign(activeMembers.find((member) => member.id === selectedId), isGoalEvent && ownGoal)}>Save details</button>}
+          {isCornerOrGoalKick && <button className="dialog-cancel" onClick={() => onAssign(activeMembers.find((member) => member.id === selectedId), false)}>Save details</button>}
+          {isCornerOrGoalKick && !pending.isOutcome && !pending.hasRecordedOutcome && <button className="dialog-confirm" onClick={() => onAssign(activeMembers.find((member) => member.id === selectedId), false, undefined, undefined, undefined, true)}>Record goal</button>}
+          {pending.tone !== 'penalty' && pending.tone !== 'freeKick' && !isCornerOrGoalKick && <button className="dialog-confirm" onClick={() => onAssign(activeMembers.find((member) => member.id === selectedId), isGoalEvent && ownGoal)}>Save details</button>}
         </div>
       </section>
     </div>
@@ -243,7 +264,7 @@ function EditEventDialog({ event, members, teamName, onSave, onCancel }: EditEve
       memberName: member?.name ?? 'Unassigned',
       memberTeam: member?.team,
       isOwnGoal: tone === 'goal' && ownGoal,
-      isDisallowedGoal: ['goal', 'penalty', 'freeKick'].includes(tone) && Boolean(event.isDisallowedGoal),
+      isDisallowedGoal: ['goal', 'penalty', 'freeKick', 'corner', 'goalKick'].includes(tone) && Boolean(event.isDisallowedGoal),
       penaltyOutcome: tone === 'penalty' ? penaltyOutcome : undefined,
       freeKickType: tone === 'freeKick' ? freeKickType : undefined,
       freeKickOutcome: tone === 'freeKick' ? freeKickOutcome : undefined,
@@ -257,12 +278,12 @@ function EditEventDialog({ event, members, teamName, onSave, onCancel }: EditEve
         <h2 id="edit-event-title">Correct timeline entry</h2>
         <p className="dialog-copy">The original match time stays unchanged.</p>
         <label className="event-field">Event type
-          <select value={tone} onChange={(change) => { setTone(change.target.value as EventTone); setMemberId(''); }}>
+          <select value={tone} disabled={event.isOutcome} onChange={(change) => { setTone(change.target.value as EventTone); setMemberId(''); }}>
             {(['goal', 'save', 'foul', 'yellow', 'red', 'corner', 'goalKick', 'penalty', 'freeKick'] as EventTone[]).map((option) => <option key={option} value={option}>{option === 'freeKick' ? 'Free kick' : option === 'goalKick' ? 'Goal kick' : option[0].toUpperCase() + option.slice(1)}</option>)}
           </select>
         </label>
         <label className="event-field">Credited team
-          <select value={team} onChange={(change) => { setTeam(change.target.value as TeamKey); setMemberId(''); }}>
+          <select value={team} disabled={event.isOutcome} onChange={(change) => { setTeam(change.target.value as TeamKey); setMemberId(''); }}>
             {(['teamA', 'teamB'] as TeamKey[]).map((option) => <option key={option} value={option}>{teamName(option)}</option>)}
           </select>
         </label>
@@ -329,11 +350,12 @@ function App() {
   const [compactMode, setCompactMode] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [goalCelebration, setGoalCelebration] = useState<{ id: number; team: TeamKey } | null>(null);
-  const [aiSummary, setAiSummary] = useState('');
+  const [aiSummary, setAiSummary] = useState<RecapEvent[]>([]);
   const [aiSummaryModel, setAiSummaryModel] = useState('gemini-3.5-flash-lite');
   const [aiSummaryStatus, setAiSummaryStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [aiSummaryError, setAiSummaryError] = useState('');
   const [aiSummaryRequest, setAiSummaryRequest] = useState(0);
+  const [showCommentator, setShowCommentator] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatDraft, setChatDraft] = useState('');
   const [chatSending, setChatSending] = useState(false);
@@ -471,15 +493,22 @@ function App() {
   }, [celebrateGoal, period, phase, seconds]);
 
   const requestEvent = useCallback((team: TeamKey, tone: EventTone, label: string) => {
-    addEvent(team, tone, label);
+    const id = addEvent(team, tone, label);
+    if (id !== undefined) setPendingEvent({ id, team, tone, label });
   }, [addEvent]);
 
   const assignEventMember = (member: Member | undefined, ownGoal: boolean, penaltyOutcome?: PenaltyOutcome, freeKickType?: FreeKickType, freeKickOutcome?: FreeKickOutcome, recordOutcome = false) => {
     const previous = events.find((event) => event.id === pendingEvent?.id);
     if (!pendingEvent || !previous) return;
+    const isCornerOrGoalKick = pendingEvent.tone === 'corner' || pendingEvent.tone === 'goalKick';
+    const alreadyHasOutcome = events.some((event) => event.relatedEventId === previous.id);
+    const shouldRecordOutcome = recordOutcome && !pendingEvent.isOutcome && !alreadyHasOutcome;
     const updated: MatchEvent = {
       ...previous,
-      label: pendingEvent.tone === 'goal' && ownGoal ? 'Own goal' : pendingEvent.tone === 'penalty' ? pendingEvent.isOutcome ? `Penalty ${penaltyOutcome}` : 'Penalty awarded' : pendingEvent.tone === 'freeKick' ? pendingEvent.isOutcome ? `${freeKickType === 'direct' ? 'Direct' : 'Indirect'} free kick · ${freeKickOutcome === 'goal' ? 'Goal scored' : freeKickOutcome}` : `${freeKickType === 'direct' ? 'Direct' : 'Indirect'} free kick awarded` : pendingEvent.label,
+      label: pendingEvent.tone === 'goal' && ownGoal ? 'Own goal'
+        : pendingEvent.tone === 'penalty' ? pendingEvent.isOutcome ? `Penalty ${penaltyOutcome}` : 'Penalty awarded'
+          : pendingEvent.tone === 'freeKick' ? pendingEvent.isOutcome ? `${freeKickType === 'direct' ? 'Direct' : 'Indirect'} free kick · ${freeKickOutcome === 'goal' ? 'Goal scored' : freeKickOutcome}` : `${freeKickType === 'direct' ? 'Direct' : 'Indirect'} free kick awarded`
+            : isCornerOrGoalKick && pendingEvent.isOutcome ? `${pendingEvent.tone === 'corner' ? 'Corner' : 'Goal kick'} · Goal scored` : pendingEvent.label,
       memberId: member?.id,
       memberName: member?.name ?? 'Unassigned',
       memberTeam: member?.team,
@@ -489,11 +518,13 @@ function App() {
       freeKickOutcome: pendingEvent.isOutcome ? freeKickOutcome : undefined,
       isOutcome: previous.isOutcome,
     };
-    const resultEvent: MatchEvent | undefined = recordOutcome && !pendingEvent.isOutcome && pendingEvent.tone === 'penalty' && penaltyOutcome
+    const resultEvent: MatchEvent | undefined = shouldRecordOutcome && pendingEvent.tone === 'penalty' && penaltyOutcome
       ? { id: Date.now() + Math.floor(Math.random() * 1000), team: previous.team, label: `Penalty ${penaltyOutcome}`, minute: formatTime(seconds), period, tone: 'penalty', memberId: member?.id, memberName: member?.name ?? 'Unassigned', memberTeam: member?.team, penaltyOutcome, isOutcome: true, relatedEventId: previous.id }
-      : recordOutcome && !pendingEvent.isOutcome && pendingEvent.tone === 'freeKick' && freeKickOutcome && freeKickType
+      : shouldRecordOutcome && pendingEvent.tone === 'freeKick' && freeKickOutcome && freeKickType
         ? { id: Date.now() + Math.floor(Math.random() * 1000), team: previous.team, label: `${freeKickType === 'direct' ? 'Direct' : 'Indirect'} free kick · ${freeKickOutcome === 'goal' ? 'Goal scored' : freeKickOutcome}`, minute: formatTime(seconds), period, tone: 'freeKick', memberId: member?.id, memberName: member?.name ?? 'Unassigned', memberTeam: member?.team, freeKickType, freeKickOutcome, isOutcome: true, relatedEventId: previous.id }
-        : undefined;
+        : shouldRecordOutcome && isCornerOrGoalKick
+          ? { id: Date.now() + Math.floor(Math.random() * 1000), team: previous.team, label: `${pendingEvent.tone === 'corner' ? 'Corner' : 'Goal kick'} · Goal scored`, minute: formatTime(seconds), period, tone: pendingEvent.tone, memberId: member?.id, memberName: member?.name ?? 'Unassigned', memberTeam: member?.team, isOutcome: true, relatedEventId: previous.id }
+          : undefined;
     setStats((current) => {
       const withUpdatedAward = applyEventStats(applyEventStats(current, previous, -1), updated, 1);
       return resultEvent ? applyEventStats(withUpdatedAward, resultEvent, 1) : withUpdatedAward;
@@ -502,7 +533,7 @@ function App() {
       ...(resultEvent ? [resultEvent] : []),
       ...current.map((event) => event.id === pendingEvent.id ? updated : event),
     ]);
-    if (resultEvent && ((resultEvent.tone === 'penalty' && resultEvent.penaltyOutcome === 'scored') || (resultEvent.tone === 'freeKick' && resultEvent.freeKickOutcome === 'goal'))) celebrateGoal(resultEvent.team);
+    if (resultEvent && ((resultEvent.tone === 'penalty' && resultEvent.penaltyOutcome === 'scored') || (resultEvent.tone === 'freeKick' && resultEvent.freeKickOutcome === 'goal') || ((resultEvent.tone === 'corner' || resultEvent.tone === 'goalKick') && resultEvent.isOutcome))) celebrateGoal(resultEvent.team);
     setPendingEvent(null);
   };
 
@@ -531,7 +562,7 @@ function App() {
   };
 
   const beginGoalCorrection = (team: TeamKey) => {
-    const lastGoal = events.find((event) => event.team === team && (event.tone === 'goal' || ((event.isOutcome || event.penaltyOutcome !== undefined) && event.tone === 'penalty' && event.penaltyOutcome === 'scored') || ((event.isOutcome || event.freeKickOutcome !== undefined) && event.tone === 'freeKick' && event.freeKickOutcome === 'goal')) && !event.isDisallowedGoal);
+    const lastGoal = events.find((event) => event.team === team && (event.tone === 'goal' || ((event.isOutcome || event.penaltyOutcome !== undefined) && event.tone === 'penalty' && event.penaltyOutcome === 'scored') || ((event.isOutcome || event.freeKickOutcome !== undefined) && event.tone === 'freeKick' && event.freeKickOutcome === 'goal') || (event.isOutcome && (event.tone === 'corner' || event.tone === 'goalKick'))) && !event.isDisallowedGoal);
     if (!lastGoal) return;
     setGoalCorrectionTeam(team);
     setGoalCorrectionId(lastGoal.id);
@@ -544,7 +575,7 @@ function App() {
     if (goalCorrectionReason === 'mistake') {
       deleteEvent(target);
     } else {
-      const goalLabel = target.tone === 'penalty' ? 'Penalty goal' : target.tone === 'freeKick' ? 'Free-kick goal' : target.isOwnGoal ? 'Own goal' : 'Goal';
+      const goalLabel = target.tone === 'penalty' ? 'Penalty goal' : target.tone === 'freeKick' ? 'Free-kick goal' : target.tone === 'corner' ? 'Corner goal' : target.tone === 'goalKick' ? 'Goal-kick goal' : target.isOwnGoal ? 'Own goal' : 'Goal';
       const corrected = { ...target, isDisallowedGoal: true, correctionReason: goalCorrectionReason, label: `${goalLabel} disallowed · ${goalCorrectionReason}` };
       setStats((current) => applyEventStats(applyEventStats(current, target, -1), corrected, 1));
       setEvents((current) => current.map((event) => event.id === target.id ? corrected : event));
@@ -589,10 +620,22 @@ function App() {
         if (phase === 'half-time' || phase === 'extra-half-time') startNextPeriod();
         else if (['first-half', 'second-half', 'extra-first-half', 'extra-second-half'].includes(phase)) setIsRunning((running) => !running);
       }
-      if (event.key.toLowerCase() === 'g') requestEvent(team, 'goal', 'Goal');
-      if (event.key.toLowerCase() === 'f') requestEvent(team, 'foul', 'Foul');
-      if (event.key.toLowerCase() === 'y') requestEvent(team, 'yellow', 'Yellow card');
-      if (event.key.toLowerCase() === 'r') requestEvent(team, 'red', 'Red card');
+      const shortcutEvents: Record<string, { tone: EventTone; label: string }> = {
+        g: { tone: 'goal', label: 'Goal' },
+        s: { tone: 'save', label: 'Save' },
+        f: { tone: 'foul', label: 'Foul' },
+        y: { tone: 'yellow', label: 'Yellow card' },
+        r: { tone: 'red', label: 'Red card' },
+        c: { tone: 'corner', label: 'Corner' },
+        k: { tone: 'goalKick', label: 'Goal kick' },
+        p: { tone: 'penalty', label: 'Penalty awarded' },
+        t: { tone: 'freeKick', label: 'Free kick awarded' },
+      };
+      const shortcut = shortcutEvents[event.key.toLowerCase()];
+      if (shortcut) {
+        event.preventDefault();
+        requestEvent(team, shortcut.tone, shortcut.label);
+      }
     };
     window.addEventListener('keydown', handleShortcut);
     return () => window.removeEventListener('keydown', handleShortcut);
@@ -629,9 +672,9 @@ function App() {
     setShootoutMemberId(''); setPendingEvent(null); setEditingEvent(null); setContextMenu(null);
     setGoalCorrectionTeam(null); setGoalCorrectionId(null); setShowMemberForm(null);
     setGoalCelebration(null);
-    setAiSummary(''); setAiSummaryError(''); setAiSummaryStatus('idle');
+    setAiSummary([]); setAiSummaryError(''); setAiSummaryStatus('idle');
     chatControllerRef.current?.abort(); chatControllerRef.current = null;
-    setChatMessages([]); setChatDraft(''); setChatError(''); setChatSending(false);
+    setChatMessages([]); setChatDraft(''); setChatError(''); setChatSending(false); setShowCommentator(false);
   };
 
   const saveMatch = () => {
@@ -662,9 +705,10 @@ function App() {
     setMembers(snapshot.members ?? []); setSquadSizes(snapshot.squadSizes ?? { teamA: 2, teamB: 2 });
     setShootoutAttempts(snapshot.shootoutAttempts ?? []); setShootoutWinner(snapshot.shootoutWinner ?? null); setShootoutMemberId(''); setShowSavedMatches(false);
     setGoalCelebration(null);
-    setAiSummary(''); setAiSummaryError(''); setAiSummaryStatus('idle');
+    setAiSummary([]); setAiSummaryError(''); setAiSummaryStatus('idle');
     chatControllerRef.current?.abort(); chatControllerRef.current = null;
     setChatMessages([]); setChatDraft(''); setChatError(''); setChatSending(false);
+    setShowCommentator(false);
   };
 
   const deleteSavedMatch = (id: number) => {
@@ -726,11 +770,10 @@ function App() {
   const openEventMenu = (eventId: number, x: number, y: number) => setContextMenu({ eventId, x, y });
   const openEventDetails = (item: MatchEvent) => {
     const result = events.find((event) => event.relatedEventId === item.id);
-    setPendingEvent({ id: item.id, team: item.team, tone: item.tone, label: item.label, freeKickType: item.freeKickType, penaltyOutcome: item.penaltyOutcome, freeKickOutcome: item.freeKickOutcome, isOutcome: item.isOutcome, hasRecordedOutcome: Boolean(result), resultMinute: result?.minute });
+    setPendingEvent({ id: item.id, team: item.team, tone: item.tone, label: item.label, memberId: item.memberId, freeKickType: item.freeKickType, penaltyOutcome: item.penaltyOutcome, freeKickOutcome: item.freeKickOutcome, isOutcome: item.isOutcome, hasRecordedOutcome: Boolean(result), resultMinute: result?.minute });
   };
   const iconForEvent = (tone: EventTone) => tone === 'goal' ? <Swords size={15} /> : tone === 'corner' ? <CornerDownRight size={15} /> : tone === 'goalKick' ? <Target size={15} /> : tone === 'penalty' ? <Flag size={15} /> : tone === 'freeKick' || tone === 'foul' ? <Whistle size={15} /> : <ShieldAlert size={15} />;
   const chronologicalEvents = [...events].reverse();
-  const scoredEvents = chronologicalEvents.filter((item) => !item.isDisallowedGoal && (item.tone === 'goal' || (item.tone === 'penalty' && item.penaltyOutcome === 'scored') || (item.tone === 'freeKick' && item.freeKickOutcome === 'goal')));
   const shootoutGoalsA = shootoutAttempts.filter((attempt) => attempt.team === 'teamA' && attempt.scored).length;
   const shootoutGoalsB = shootoutAttempts.filter((attempt) => attempt.team === 'teamB' && attempt.scored).length;
   const completedResult = shootoutWinner
@@ -738,31 +781,41 @@ function App() {
     : stats.teamA.goals === stats.teamB.goals
       ? `The match finished level at ${stats.teamA.goals}–${stats.teamB.goals}.`
       : `${stats.teamA.goals > stats.teamB.goals ? teamA : teamB} won ${stats.teamA.goals}–${stats.teamB.goals}.`;
-  const goalSummary = scoredEvents.length > 0
-    ? `Goals: ${scoredEvents.map((item) => `${item.memberName === 'Unassigned' ? teamName(item.team) : item.memberName} (${item.minute})`).join(', ')}.`
-    : 'There were no valid goals in the timeline.';
-  const matchHighlights = chronologicalEvents.filter((item) => item.tone === 'goal' || item.isOutcome || item.tone === 'yellow' || item.tone === 'red' || item.tone === 'corner' || item.tone === 'goalKick').slice(-5).reverse();
   const isAiSummaryLoading = aiSummaryStatus === 'loading' || (phase === 'finished' && aiSummaryStatus === 'idle');
+  const aiEvents = chronologicalEvents.filter((item) => item.correctionReason !== 'mistake');
+  const serializeAiEvent = (item: MatchEvent) => {
+    const [minutes, remainingSeconds] = item.minute.split(':').map(Number);
+    return {
+      id: item.id,
+      timestamp: item.minute,
+      clockSeconds: Number.isFinite(minutes) && Number.isFinite(remainingSeconds) ? minutes * 60 + remainingSeconds : 0,
+      period: item.period,
+      team: teamName(item.team),
+      eventType: item.tone,
+      role: item.isOutcome ? 'set-piece outcome' : item.tone === 'penalty' || item.tone === 'freeKick' || item.tone === 'corner' || item.tone === 'goalKick' ? 'set-piece award' : 'match event',
+      label: `${item.label}${item.isDisallowedGoal ? ' (disallowed)' : ''}${item.correctionReason ? `: ${item.correctionReason}` : ''}`,
+      player: item.memberName,
+      memberId: item.memberId ?? null,
+      memberTeam: item.memberTeam ? teamName(item.memberTeam) : null,
+      isOwnGoal: Boolean(item.isOwnGoal),
+      disallowed: Boolean(item.isDisallowedGoal),
+      correctionReason: item.correctionReason ?? null,
+      penaltyOutcome: item.penaltyOutcome ?? null,
+      freeKickType: item.freeKickType ?? null,
+      freeKickOutcome: item.freeKickOutcome ?? null,
+      isOutcome: Boolean(item.isOutcome),
+      relatedEventId: item.relatedEventId ?? null,
+    };
+  };
   const aiSummaryPayload = JSON.stringify({
     teams: { home: teamA, away: teamB },
     finalScore: { home: stats.teamA.goals, away: stats.teamB.goals },
     result: completedResult,
-    duration: `${regulationMinutes} minutes${extraTime ? ' plus extra time' : ''}`,
+    duration: formatTime(seconds),
+    durationSeconds: seconds,
+    format: `${regulationMinutes} minutes${extraTime ? ' plus extra time' : ''}`,
     shootout: shootoutAttempts.map((attempt) => ({ team: teamName(attempt.team), result: attempt.scored ? 'scored' : 'missed', player: attempt.memberName })),
-    events: chronologicalEvents.slice(-160).map((item) => ({
-      timestamp: item.minute,
-      clockSeconds: (() => {
-        const [minutes, remainingSeconds] = item.minute.split(':').map(Number);
-        return Number.isFinite(minutes) && Number.isFinite(remainingSeconds) ? minutes * 60 + remainingSeconds : 0;
-      })(),
-      period: item.period,
-      team: teamName(item.team),
-      eventType: item.tone,
-      role: item.isOutcome ? 'set-piece outcome' : item.tone === 'penalty' || item.tone === 'freeKick' ? 'set-piece award' : 'match event',
-      label: `${item.label}${item.isDisallowedGoal ? ' (disallowed)' : ''}${item.correctionReason ? `: ${item.correctionReason}` : ''}`,
-      player: item.memberName,
-      relatedEventId: item.relatedEventId ?? null,
-    })),
+    events: aiEvents.map(serializeAiEvent),
   });
 
   useEffect(() => {
@@ -775,9 +828,9 @@ function App() {
       body: aiSummaryPayload,
       signal: controller.signal,
     }).then(async (response) => {
-      const data = await response.json() as { summary?: string; model?: string; error?: string };
-      if (!response.ok || !data.summary) throw new Error(data.error || 'Could not generate the AI summary.');
-      setAiSummary(data.summary);
+      const data = await response.json() as { recap?: RecapEvent[]; model?: string; error?: string };
+      if (!response.ok || !Array.isArray(data.recap) || !data.recap.every((item) => item && typeof item.timestamp === 'string' && typeof item.event === 'string')) throw new Error(data.error || 'Could not generate the AI summary.');
+      setAiSummary(data.recap);
       setAiSummaryModel(data.model ?? 'gemini-3.5-flash-lite');
       setAiSummaryStatus('ready');
     }).catch((error: unknown) => {
@@ -816,17 +869,19 @@ function App() {
             teams: { home: teamA, away: teamB },
             score: { home: stats.teamA.goals, away: stats.teamB.goals },
             phase: period,
-            events: events.slice(0, 120).reverse().map((item) => ({
-              timestamp: item.minute,
-              period: item.period,
-              team: teamName(item.team),
-              player: item.memberName,
-              eventType: item.tone,
-              label: item.label,
-              isOutcome: Boolean(item.isOutcome),
-              relatedEventId: item.relatedEventId ?? null,
-              disallowed: Boolean(item.isDisallowedGoal),
+            duration: formatTime(seconds),
+            durationSeconds: seconds,
+            format: `${regulationMinutes} minutes${extraTime ? ' plus extra time' : ''}`,
+            roster: members.map((member) => ({
+              name: member.name,
+              number: member.number,
+              team: teamName(member.team),
             })),
+            teamStats: {
+              [teamA]: stats.teamA,
+              [teamB]: stats.teamB,
+            },
+            events: [...events].reverse().filter((item) => item.correctionReason !== 'mistake').map(serializeAiEvent),
             shootout: shootoutAttempts.map((attempt) => ({ team: teamName(attempt.team), scored: attempt.scored, player: attempt.memberName })),
           },
         }),
@@ -857,7 +912,7 @@ function App() {
             <p className="dialog-copy">Choose the goal and why it is being removed. Mistaken taps are deleted; other reasons stay in the timeline.</p>
             <label className="event-field">Goal
               <select value={goalCorrectionId ?? ''} onChange={(event) => setGoalCorrectionId(Number(event.target.value))}>
-                {events.filter((item) => item.team === goalCorrectionTeam && (item.tone === 'goal' || ((item.isOutcome || item.penaltyOutcome !== undefined) && item.tone === 'penalty' && item.penaltyOutcome === 'scored') || ((item.isOutcome || item.freeKickOutcome !== undefined) && item.tone === 'freeKick' && item.freeKickOutcome === 'goal')) && !item.isDisallowedGoal).map((item) => <option value={item.id} key={item.id}>{item.minute} · {item.memberName}</option>)}
+                {events.filter((item) => item.team === goalCorrectionTeam && (item.tone === 'goal' || ((item.isOutcome || item.penaltyOutcome !== undefined) && item.tone === 'penalty' && item.penaltyOutcome === 'scored') || ((item.isOutcome || item.freeKickOutcome !== undefined) && item.tone === 'freeKick' && item.freeKickOutcome === 'goal') || (item.isOutcome && (item.tone === 'corner' || item.tone === 'goalKick'))) && !item.isDisallowedGoal).map((item) => <option value={item.id} key={item.id}>{item.minute} · {item.memberName}</option>)}
               </select>
             </label>
             <label className="event-field">Reason
@@ -915,18 +970,38 @@ function App() {
         {phase === 'extra-half-time' && <div className="referee-state"><Clock3 size={16} /><span>Extra-time break · waiting for the referee</span><button onClick={startNextPeriod}>Start ET second half</button></div>}
         {phase === 'finished' && <p className="automatic-extra-time">{shootoutWinner ? `${teamName(shootoutWinner)} win the shootout` : 'Match complete'}</p>}
       </section>
-      {phase === 'finished' && <section className="match-report" aria-labelledby="match-report-title">
-        <div className="match-report-header"><div><p className="eyebrow">FINAL WHISTLE · GEMINI AI</p><h2 id="match-report-title">AI match summary</h2></div><span>{aiSummaryStatus === 'ready' ? aiSummaryModel : formatTime(seconds)}</span></div>
-        <p className="match-report-result">{completedResult}</p>
-        <div className={`ai-summary-copy ${aiSummaryStatus}`} aria-live="polite">
-          {isAiSummaryLoading && <p><Sparkles size={16} /> Generating a recap from the match timeline…</p>}
-          {aiSummaryStatus === 'ready' && <p>{aiSummary}</p>}
-          {aiSummaryStatus === 'error' && <div><p className="ai-summary-error">AI summary unavailable: {aiSummaryError}</p><p className="ai-summary-fallback">Local recap: {completedResult} {goalSummary}</p><button className="ai-summary-retry" onClick={() => { setAiSummary(''); setAiSummaryError(''); setAiSummaryStatus('loading'); setAiSummaryRequest((current) => current + 1); }}>Retry AI summary</button></div>}
-        </div>
-        <p className="match-report-story">{goalSummary} The match log contains {events.length} recorded {events.length === 1 ? 'event' : 'events'}, including {stats.teamA.yellow + stats.teamB.yellow} yellow cards, {stats.teamA.red + stats.teamB.red} red cards, {stats.teamA.corners + stats.teamB.corners} corners, and {stats.teamA.freeKicks + stats.teamB.freeKicks} free kicks.</p>
-        <div className="report-metrics"><span><strong>{stats.teamA.penalties + stats.teamB.penalties}</strong> penalties awarded</span><span><strong>{stats.teamA.goalKicks + stats.teamB.goalKicks}</strong> goal kicks</span><span><strong>{stats.teamA.freeKickGoals + stats.teamB.freeKickGoals}</strong> free-kick goals</span><span><strong>{stats.teamA.saves + stats.teamB.saves}</strong> saves</span></div>
-        {matchHighlights.length > 0 && <div className="report-highlights"><h3>Key moments</h3><ol>{matchHighlights.map((item) => <li key={item.id}><time>{item.minute}</time><span>{item.label}{item.isOwnGoal ? ` · credited to ${teamName(item.team)}` : ''}</span></li>)}</ol></div>}
-      </section>}
+      <section className="match-report" aria-labelledby="match-report-title">
+        <div className="match-report-header"><div><p className="eyebrow">{phase === 'finished' ? 'FINAL WHISTLE · GEMINI AI' : 'ON THE TOUCHLINE · LIVE'}</p><h2 id="match-report-title">Match summary</h2></div><span>{phase === 'finished' && aiSummaryStatus === 'ready' ? aiSummaryModel : formatTime(seconds)}</span></div>
+        {phase === 'finished' ? <>
+          <p className="match-report-result">{completedResult}</p>
+          <div className={`ai-summary-copy ${aiSummaryStatus}`} aria-live="polite">
+            {isAiSummaryLoading && <p><Sparkles size={16} /> Picking out the match-defining moments…</p>}
+            {aiSummaryStatus === 'ready' && (aiSummary.length > 0
+              ? <ol className="recap-events">{aiSummary.map((item, index) => <li key={`${item.timestamp}-${index}`}><time>{item.timestamp}</time><span>{item.event}</span></li>)}</ol>
+              : <p>No big plot twists in the log this time. A clean, quiet one!</p>)}
+            {aiSummaryStatus === 'error' && <div><p className="ai-summary-error">AI recap unavailable: {aiSummaryError}</p><button className="ai-summary-retry" onClick={() => { setAiSummary([]); setAiSummaryError(''); setAiSummaryStatus('loading'); setAiSummaryRequest((current) => current + 1); }}>Retry recap</button></div>}
+          </div>
+          <div className="report-metrics"><span><strong>{stats.teamA.yellow + stats.teamB.yellow}</strong> yellow cards</span><span><strong>{stats.teamA.red + stats.teamB.red}</strong> red cards</span><span><strong>{stats.teamA.penalties + stats.teamB.penalties}</strong> penalties</span><span><strong>{stats.teamA.saves + stats.teamB.saves}</strong> saves</span></div>
+        </> : <p className="match-report-story"><Sparkles size={15} /> The match is still writing its story. Ask the commentator for the latest from the touchline.</p>}
+        <section className="commentator" aria-labelledby="commentator-title">
+          <button className="commentator-toggle" type="button" aria-expanded={showCommentator} aria-controls="commentator-panel" onClick={() => setShowCommentator((visible) => !visible)}>
+            <MessageCircle size={17} /><span id="commentator-title">{showCommentator ? 'Hide the commentator' : phase === 'finished' ? 'Ask about this recap' : 'Ask the live commentator'}</span><span className="commentator-toggle-hint">{showCommentator ? 'That’s a wrap' : 'Tap to open'}</span>
+          </button>
+          {showCommentator && <div className="commentator-panel" id="commentator-panel">
+            <div className="chat-heading"><h3>Chat from the touchline</h3><span>Playful, match-log only</span></div>
+            <div className="chat-thread" ref={chatThreadRef} role="log" aria-live="polite" aria-label="Match questions and answers">
+              {chatMessages.length === 0 && !chatSending && <p className="chat-empty">Ask about a goal, player, card, or that spicy set piece.</p>}
+              {chatMessages.map((message, index) => <p className={`chat-message ${message.role}`} key={`${index}-${message.role}`}>{message.text}</p>)}
+              {chatSending && <p className="chat-message assistant chat-pending">Checking the match log…</p>}
+              {chatError && <p className="chat-error" role="alert">{chatError}</p>}
+            </div>
+            <form className="chat-form" onSubmit={sendChatMessage}>
+              <input aria-label="Ask the match commentator" maxLength={600} placeholder="Ask the commentator…" value={chatDraft} onChange={(event) => setChatDraft(event.target.value)} disabled={chatSending} />
+              <button type="submit" aria-label="Send question" disabled={!chatDraft.trim() || chatSending}><Send size={15} /></button>
+            </form>
+          </div>}
+        </section>
+      </section>
       {phase === 'shootout' && (
         <section className="shootout-panel">
           <div className="panel-heading"><div><p className="eyebrow">AET DRAW</p><h2>Penalty shootout</h2></div><span>Next: {teamName(currentShootoutTeam)}</span></div>
@@ -959,26 +1034,13 @@ function App() {
             <span className={`event-icon ${item.tone}`}>{iconForEvent(item.tone)}</span><div><strong>{item.label}{item.isOwnGoal && !item.isDisallowedGoal ? ` · Goal for ${teamName(item.team)}` : ''}</strong><span>{teamName(item.memberTeam ?? item.team)} · {item.memberName}{item.memberTeam && item.memberTeam !== item.team ? ` · credited to ${teamName(item.team)}` : ''} · {item.period}</span></div><time>{item.minute}</time>
             <button className="event-menu-trigger" aria-label={`More actions for ${item.label}`} aria-haspopup="menu" onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); openEventMenu(item.id, rect.right, rect.bottom); }}><Ellipsis size={17} /></button>
           </div>)}</div>}
-          <section className="match-chat" aria-labelledby="match-chat-title">
-            <div className="chat-heading"><h3 id="match-chat-title">Ask about this match</h3><span>Timeline only</span></div>
-            <div className="chat-thread" ref={chatThreadRef} role="log" aria-live="polite" aria-label="Match questions and answers">
-              {chatMessages.length === 0 && !chatSending && <p className="chat-empty">Ask about goals, cards, players, or set pieces.</p>}
-              {chatMessages.map((message, index) => <p className={`chat-message ${message.role}`} key={`${index}-${message.role}`}>{message.text}</p>)}
-              {chatSending && <p className="chat-message assistant chat-pending">Checking the timeline…</p>}
-              {chatError && <p className="chat-error" role="alert">{chatError}</p>}
-            </div>
-            <form className="chat-form" onSubmit={sendChatMessage}>
-              <input aria-label="Ask about match events" maxLength={600} placeholder="Ask about match events…" value={chatDraft} onChange={(event) => setChatDraft(event.target.value)} disabled={chatSending} />
-              <button type="submit" aria-label="Send question" disabled={!chatDraft.trim() || chatSending}><Send size={15} /></button>
-            </form>
-          </section>
         </section>
       </div>
       {contextMenu && <div className="event-context-menu" role="menu" style={{ left: Math.min(contextMenu.x, window.innerWidth - 190), top: Math.min(contextMenu.y, window.innerHeight - 110) }} onClick={(event) => event.stopPropagation()}>
         <button role="menuitem" onClick={() => { setEditingEvent(events.find((item) => item.id === contextMenu.eventId) ?? null); setContextMenu(null); }}><Ellipsis size={14} /> Edit event</button>
         <button role="menuitem" onClick={() => { const event = events.find((item) => item.id === contextMenu.eventId); if (event) deleteEvent(event); }}><Trash2 size={14} /> Delete event</button>
       </div>}
-      <footer className="shortcut-bar"><span><kbd>Space</kbd> clock / restart half</span><span><kbd>G</kbd> / <kbd>Shift</kbd> + <kbd>G</kbd> goal + player</span><span><kbd>F</kbd> foul</span><span><kbd>Y</kbd> yellow</span><span><kbd>R</kbd> red</span><span>Right-click or <Ellipsis size={12} /> timeline event for actions</span></footer>
+      <footer className="shortcut-bar"><span><kbd>Space</kbd> clock / restart half</span><span><kbd>G</kbd> goal</span><span><kbd>S</kbd> save</span><span><kbd>F</kbd> foul</span><span><kbd>Y</kbd> yellow</span><span><kbd>R</kbd> red</span><span><kbd>C</kbd> corner</span><span><kbd>K</kbd> goal kick</span><span><kbd>P</kbd> penalty</span><span><kbd>T</kbd> free kick</span><span><kbd>Shift</kbd> + key · Team B</span><span>Event keys open player selection</span></footer>
     </main>
   );
 }
