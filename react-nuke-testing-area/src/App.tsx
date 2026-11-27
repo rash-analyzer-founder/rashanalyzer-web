@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Clock3, CornerDownRight, Ellipsis, Flag, MessageCircle, Minus, Plus, RotateCcw, Save, Send, ShieldAlert, Sparkles, Swords, Target, Trash2, Volume2, VolumeX, Whistle } from 'lucide-react';
+import { Archive, Clock3, CornerDownRight, Ellipsis, Flag, LayoutDashboard, MessageCircle, Minus, Plus, RotateCcw, Save, Send, ShieldAlert, Sparkles, Swords, Target, Trash2, Trophy, Users, Volume2, VolumeX, Whistle } from 'lucide-react';
 import './App.css';
 
 type TeamKey = 'teamA' | 'teamB';
@@ -11,7 +11,8 @@ type FreeKickType = 'direct' | 'indirect';
 type FreeKickOutcome = 'goal' | 'saved' | 'missed' | 'blocked';
 type ChatMessage = { role: 'user' | 'assistant'; text: string };
 type RecapEvent = { timestamp: string; event: string };
-type Member = { id: number; name: string; number: string; team: TeamKey };
+type PlayerPosition = 'striker' | 'winger' | 'midfielder' | 'centerBack' | 'fullback' | 'goalkeeper';
+type Member = { id: number; name: string; number: string; team: TeamKey; position?: PlayerPosition };
 type MatchEvent = {
   id: number;
   team: TeamKey;
@@ -51,6 +52,24 @@ type MatchSnapshot = {
   shootoutAttempts?: { team: TeamKey; scored: boolean; memberName: string; id: number }[];
   shootoutWinner?: TeamKey | null;
 };
+type AppPage = 'match' | 'squads' | 'tournaments' | 'history';
+type TournamentFormat = 'roundRobin' | 'knockout';
+type TournamentStage = { id: string; name: string; format: TournamentFormat; groupCount: number; qualifiersPerGroup: number; groups?: string[][] };
+type TournamentTeam = { id: string; name: string; players: Member[] };
+type TournamentFixture = {
+  id: string;
+  round: number;
+  stageIndex?: number;
+  groupIndex?: number;
+  homeTeamId: string;
+  awayTeamId: string | null;
+  status: 'scheduled' | 'completed' | 'bye';
+  homeScore?: number;
+  awayScore?: number;
+  winnerTeamId?: string;
+};
+type Tournament = { id: string; name: string; format: TournamentFormat; stages?: TournamentStage[]; teams: TournamentTeam[]; fixtures: TournamentFixture[]; status: 'setup' | 'scheduled' | 'complete' };
+type ActiveTournamentFixture = { tournamentId: string; fixtureId: string; homeTeamId: string; awayTeamId: string; format: TournamentFormat };
 type TeamNameEditorProps = {
   name: string;
   onChange: (name: string) => void;
@@ -70,9 +89,135 @@ type EventMemberDialogProps = {
 
 const initialStats = { goals: 0, saves: 0, fouls: 0, yellow: 0, red: 0, corners: 0, goalKicks: 0, penalties: 0, freeKicks: 0, freeKickGoals: 0 };
 const savedMatchesKey = 'football-scoreboard-saved-matches';
+const savedTournamentsKey = 'football-scoreboard-tournaments';
 const durationOptions: DurationMode[] = [40, 60, 90, 'custom'];
 const rosterPresets = [1, 2, 11];
 const initialMembers: Member[] = [];
+const positionGroups: { key: string; label: string; positions: PlayerPosition[] }[] = [
+  { key: 'strikers', label: 'Strikers', positions: ['striker'] },
+  { key: 'midfielders', label: 'Midfielders and wingers', positions: ['midfielder', 'winger'] },
+  { key: 'defenders', label: 'Defenders', positions: ['centerBack', 'fullback'] },
+  { key: 'goalkeepers', label: 'Goalkeepers', positions: ['goalkeeper'] },
+];
+
+function inferredPosition(number: string): PlayerPosition | undefined {
+  const shirtNumber = Number.parseInt(number, 10);
+  if (shirtNumber === 1) return 'goalkeeper';
+  if ([2, 5].includes(shirtNumber)) return 'centerBack';
+  if ([3, 4].includes(shirtNumber)) return 'fullback';
+  if ([6, 8, 10].includes(shirtNumber)) return 'midfielder';
+  if ([7, 11].includes(shirtNumber)) return 'winger';
+  if (shirtNumber === 9) return 'striker';
+  return undefined;
+}
+
+function memberPosition(member: Member): PlayerPosition | undefined {
+  return member.position ?? inferredPosition(member.number);
+}
+
+function groupMembersByPosition(members: Member[]) {
+  return [
+    ...positionGroups.map((group) => ({
+      ...group,
+      members: members.filter((member) => group.positions.includes(memberPosition(member) as PlayerPosition))
+        .sort((left, right) => (Number(left.number) || 1000) - (Number(right.number) || 1000) || left.name.localeCompare(right.name)),
+    })),
+    {
+      key: 'unassigned',
+      label: 'Unassigned position',
+      positions: [] as PlayerPosition[],
+      members: members.filter((member) => !memberPosition(member)).sort((left, right) => left.name.localeCompare(right.name)),
+    },
+  ].filter((group) => group.members.length > 0);
+}
+
+function makeRoundRobinFixtures(teams: TournamentTeam[], stageIndex = 0, groupIndex = 0): TournamentFixture[] {
+  const rotation: (string | null)[] = teams.map((team) => team.id);
+  if (rotation.length % 2 !== 0) rotation.push(null);
+  const fixtures: TournamentFixture[] = [];
+  const totalRounds = rotation.length - 1;
+
+  for (let round = 1; round <= totalRounds; round += 1) {
+    for (let index = 0; index < rotation.length / 2; index += 1) {
+      const first = rotation[index];
+      const second = rotation[rotation.length - 1 - index];
+      if (!first || !second) continue;
+      const homeTeamId = round % 2 === 0 ? second : first;
+      const awayTeamId = round % 2 === 0 ? first : second;
+      fixtures.push({ id: `${Date.now()}-${round}-${index}-${Math.random().toString(36).slice(2, 6)}`, round, stageIndex, groupIndex, homeTeamId, awayTeamId, status: 'scheduled' });
+    }
+    const last = rotation.pop();
+    if (last !== undefined) rotation.splice(1, 0, last);
+  }
+  return fixtures;
+}
+
+function makeKnockoutRound(teamIds: string[], round: number, stageIndex = 0): TournamentFixture[] {
+  const remaining = [...teamIds];
+  const fixtures: TournamentFixture[] = [];
+  if (remaining.length % 2 !== 0) {
+    const byeTeamId = remaining.shift();
+    if (byeTeamId) fixtures.push({ id: `${Date.now()}-${round}-bye-${Math.random().toString(36).slice(2, 6)}`, round, stageIndex, homeTeamId: byeTeamId, awayTeamId: null, status: 'bye', winnerTeamId: byeTeamId });
+  }
+  while (remaining.length >= 2) {
+    const homeTeamId = remaining.shift();
+    const awayTeamId = remaining.shift();
+    if (homeTeamId && awayTeamId) fixtures.push({ id: `${Date.now()}-${round}-${fixtures.length}-${Math.random().toString(36).slice(2, 6)}`, round, stageIndex, homeTeamId, awayTeamId, status: 'scheduled' });
+  }
+  return fixtures;
+}
+
+function tournamentStages(tournament: Tournament): TournamentStage[] {
+  return tournament.stages?.length ? tournament.stages : [{ id: `${tournament.id}-stage-1`, name: 'Stage 1', format: tournament.format, groupCount: 1, qualifiersPerGroup: 2 }];
+}
+
+function calculateStandings(tournament: Tournament, teamIds?: string[], stageIndex?: number) {
+  const selectedIds = teamIds ? new Set(teamIds) : undefined;
+  const table = new Map(tournament.teams.filter((team) => !selectedIds || selectedIds.has(team.id)).map((team) => [team.id, { team, played: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0, points: 0 }]));
+  for (const fixture of tournament.fixtures) {
+    if (stageIndex !== undefined && (fixture.stageIndex ?? 0) !== stageIndex) continue;
+    if (selectedIds && (!selectedIds.has(fixture.homeTeamId) || !fixture.awayTeamId || !selectedIds.has(fixture.awayTeamId))) continue;
+    if (fixture.status !== 'completed' || !fixture.awayTeamId || fixture.homeScore === undefined || fixture.awayScore === undefined) continue;
+    const home = table.get(fixture.homeTeamId);
+    const away = table.get(fixture.awayTeamId);
+    if (!home || !away) continue;
+    home.played += 1; away.played += 1;
+    home.goalsFor += fixture.homeScore; home.goalsAgainst += fixture.awayScore;
+    away.goalsFor += fixture.awayScore; away.goalsAgainst += fixture.homeScore;
+    if (fixture.homeScore === fixture.awayScore) { home.draws += 1; away.draws += 1; home.points += 1; away.points += 1; }
+    else if (fixture.homeScore > fixture.awayScore) { home.wins += 1; away.losses += 1; home.points += 3; }
+    else { away.wins += 1; home.losses += 1; away.points += 3; }
+  }
+  return [...table.values()].sort((left, right) => right.points - left.points || (right.goalsFor - right.goalsAgainst) - (left.goalsFor - left.goalsAgainst) || right.goalsFor - left.goalsFor || left.team.name.localeCompare(right.team.name));
+}
+
+function buildTournamentStage(tournament: Tournament, stageIndex: number, teamIds: string[]) {
+  const stage = tournamentStages(tournament)[stageIndex];
+  if (!stage) return { stage: undefined, fixtures: [] as TournamentFixture[] };
+  if (stage.format === 'knockout') return { stage, fixtures: makeKnockoutRound(teamIds, 1, stageIndex) };
+
+  const groupCount = Math.max(1, Math.min(teamIds.length, Math.floor(stage.groupCount) || 1));
+  const groups = Array.from({ length: groupCount }, () => [] as string[]);
+  teamIds.forEach((teamId, index) => groups[index % groupCount].push(teamId));
+  const fixtures = groups.flatMap((group, groupIndex) => makeRoundRobinFixtures(
+    tournament.teams.filter((team) => group.includes(team.id)), stageIndex, groupIndex,
+  ));
+  return { stage: { ...stage, groupCount, groups }, fixtures };
+}
+
+function qualifiedTeams(tournament: Tournament, stageIndex: number): string[] {
+  const stage = tournamentStages(tournament)[stageIndex];
+  if (!stage) return [];
+  if (stage.format === 'knockout') {
+    const stageFixtures = tournament.fixtures.filter((fixture) => (fixture.stageIndex ?? 0) === stageIndex);
+    const lastRound = Math.max(0, ...stageFixtures.map((fixture) => fixture.round));
+    return stageFixtures.filter((fixture) => fixture.round === lastRound && fixture.winnerTeamId).map((fixture) => fixture.winnerTeamId as string);
+  }
+  const groups = stage.groups ?? [];
+  return groups.flatMap((group) => calculateStandings(tournament, group, stageIndex)
+    .slice(0, Math.max(1, stage.qualifiersPerGroup))
+    .map((row) => row.team.id));
+}
 
 function otherTeam(team: TeamKey): TeamKey {
   return team === 'teamA' ? 'teamB' : 'teamA';
@@ -212,12 +357,13 @@ function EventMemberDialog({ pending, teamName, opposingName, members, opposingM
               <input type="radio" name="event-member" checked={selectedId === null} onChange={() => setSelectedId(null)} />
               <span>Leave unassigned</span>
             </label>}
-            {activeMembers.map((member) => (
-              <label className={`member-option ${selectedId === member.id ? 'selected' : ''}`} key={member.id}>
+            {groupMembersByPosition(activeMembers).map((group) => <div className="member-picker-group" key={group.key}>
+              <h3>{group.label}</h3>
+              {group.members.map((member) => <label className={`member-option ${selectedId === member.id ? 'selected' : ''}`} key={member.id}>
                 <input type="radio" name="event-member" checked={selectedId === member.id} onChange={() => setSelectedId(member.id)} />
-                <span className="member-number">{member.number}</span><span>{member.name}</span>
-              </label>
-            ))}
+                <span className="member-number">{member.number}</span><span>{member.name}</span><span className="member-position-label">{memberPosition(member) ?? 'Position not set'}</span>
+              </label>)}
+            </div>)}
           </div>
         )}
         <div className="dialog-actions">
@@ -346,7 +492,21 @@ function App() {
       return [];
     }
   });
-  const [showSavedMatches, setShowSavedMatches] = useState(false);
+  const [appPage, setAppPage] = useState<AppPage>('match');
+  const [tournaments, setTournaments] = useState<Tournament[]>(() => {
+    try {
+      const stored = localStorage.getItem(savedTournamentsKey);
+      return stored ? JSON.parse(stored) as Tournament[] : [];
+    } catch {
+      return [];
+    }
+  });
+  const [draftTournamentName, setDraftTournamentName] = useState('');
+  const [draftTournamentFormat, setDraftTournamentFormat] = useState<TournamentFormat>('roundRobin');
+  const [draftTeamTournamentId, setDraftTeamTournamentId] = useState<string | null>(null);
+  const [draftTournamentTeamName, setDraftTournamentTeamName] = useState('');
+  const [draftTournamentMemberIds, setDraftTournamentMemberIds] = useState<number[]>([]);
+  const [activeTournamentFixture, setActiveTournamentFixture] = useState<ActiveTournamentFixture | null>(null);
   const [compactMode, setCompactMode] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [goalCelebration, setGoalCelebration] = useState<{ id: number; team: TeamKey } | null>(null);
@@ -362,6 +522,9 @@ function App() {
   const [chatError, setChatError] = useState('');
   const chatThreadRef = useRef<HTMLDivElement | null>(null);
   const chatControllerRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    localStorage.setItem(savedTournamentsKey, JSON.stringify(tournaments));
+  }, [tournaments]);
 
   const regulationMinutes = durationMode === 'custom' ? customRegulationMinutes : durationMode === 'extra' ? 120 : durationMode;
   const regulationSeconds = regulationMinutes * 60;
@@ -411,6 +574,58 @@ function App() {
     playGoalSound();
   }, [playGoalSound]);
 
+  const completeTournamentFixture = useCallback((shootoutWinnerSide?: TeamKey) => {
+    if (!activeTournamentFixture) return;
+    const activeFixture = activeTournamentFixture;
+    const homeScore = stats.teamA.goals;
+    const awayScore = stats.teamB.goals;
+    const winnerTeamId = homeScore > awayScore
+      ? activeFixture.homeTeamId
+      : awayScore > homeScore
+        ? activeFixture.awayTeamId
+        : shootoutWinnerSide === 'teamA' ? activeFixture.homeTeamId : shootoutWinnerSide === 'teamB' ? activeFixture.awayTeamId : undefined;
+
+    setTournaments((current) => current.map((tournament) => {
+      if (tournament.id !== activeFixture.tournamentId) return tournament;
+      const fixture = tournament.fixtures.find((item) => item.id === activeFixture.fixtureId);
+      if (!fixture || fixture.status !== 'scheduled') return tournament;
+      let fixtures = tournament.fixtures.map((item) => item.id === fixture.id ? { ...item, status: 'completed' as const, homeScore, awayScore, winnerTeamId } : item);
+      let stages = tournamentStages(tournament);
+      let status: Tournament['status'] = tournament.status;
+      const stageIndex = fixture.stageIndex ?? 0;
+      const stage = stages[stageIndex];
+      if (!stage) return tournament;
+      let stageComplete = false;
+
+      if (stage.format === 'roundRobin') {
+        stageComplete = fixtures.filter((item) => (item.stageIndex ?? 0) === stageIndex).every((item) => item.status !== 'scheduled');
+      } else {
+        const currentRound = fixtures.filter((item) => (item.stageIndex ?? 0) === stageIndex && item.round === fixture.round);
+        if (currentRound.every((item) => item.status !== 'scheduled')) {
+          const winners = currentRound.flatMap((item) => item.winnerTeamId ? [item.winnerTeamId] : []);
+          if (winners.length > 1) fixtures = [...fixtures, ...makeKnockoutRound(winners, fixture.round + 1, stageIndex)];
+          else stageComplete = true;
+        }
+      }
+
+      if (stageComplete) {
+        if (stageIndex + 1 < stages.length) {
+          const tournamentWithResults = { ...tournament, fixtures, stages };
+          const qualifiers = qualifiedTeams(tournamentWithResults, stageIndex);
+          if (qualifiers.length > 1) {
+            const nextStage = buildTournamentStage(tournamentWithResults, stageIndex + 1, qualifiers);
+            if (nextStage.stage && nextStage.fixtures.length > 0) {
+              stages = stages.map((item, index) => index === stageIndex + 1 ? nextStage.stage as TournamentStage : item);
+              fixtures = [...fixtures, ...nextStage.fixtures];
+            } else status = 'complete';
+          } else status = 'complete';
+        } else status = 'complete';
+      }
+      return { ...tournament, stages, format: stages[0]?.format ?? tournament.format, fixtures, status };
+    }));
+    setActiveTournamentFixture(null);
+  }, [activeTournamentFixture, stats.teamA.goals, stats.teamB.goals]);
+
   const completePeriod = useCallback((atSeconds: number) => {
     setShowStoppagePrompt(false);
     setStoppageStartedAt(null);
@@ -420,7 +635,11 @@ function App() {
       setPhase('half-time');
       setIsRunning(false);
     } else if (phase === 'second-half') {
-      if (stats.teamA.goals === stats.teamB.goals) {
+      if (activeTournamentFixture?.format === 'roundRobin') {
+        setPhase('finished');
+        setIsRunning(false);
+        completeTournamentFixture();
+      } else if (stats.teamA.goals === stats.teamB.goals) {
         setExtraTime(true);
         setExtraTimeStartSeconds(atSeconds);
         setPhase('extra-first-half');
@@ -429,6 +648,7 @@ function App() {
       } else {
         setPhase('finished');
         setIsRunning(false);
+        completeTournamentFixture();
       }
     } else if (phase === 'extra-first-half') {
       setPhase('extra-half-time');
@@ -442,9 +662,10 @@ function App() {
       } else {
         setPhase('finished');
         setIsRunning(false);
+        completeTournamentFixture();
       }
     }
-  }, [phase, stats.teamA.goals, stats.teamB.goals]);
+  }, [activeTournamentFixture?.format, completeTournamentFixture, phase, stats.teamA.goals, stats.teamB.goals]);
 
   const startNextPeriod = useCallback(() => {
     if (phase === 'half-time') {
@@ -606,6 +827,7 @@ function App() {
       const winner = goalsA > goalsB ? 'teamA' : 'teamB';
       setShootoutWinner(winner);
       setPhase('finished');
+      completeTournamentFixture(winner);
     }
   };
 
@@ -673,6 +895,7 @@ function App() {
     setGoalCorrectionTeam(null); setGoalCorrectionId(null); setShowMemberForm(null);
     setGoalCelebration(null);
     setAiSummary([]); setAiSummaryError(''); setAiSummaryStatus('idle');
+    setActiveTournamentFixture(null);
     chatControllerRef.current?.abort(); chatControllerRef.current = null;
     setChatMessages([]); setChatDraft(''); setChatError(''); setChatSending(false); setShowCommentator(false);
   };
@@ -703,7 +926,8 @@ function App() {
     setStats({ teamA: { ...initialStats, ...snapshot.stats.teamA }, teamB: { ...initialStats, ...snapshot.stats.teamB } });
     setEvents(snapshot.events.map((event) => ({ ...event, memberName: event.memberName ?? 'Unassigned' })));
     setMembers(snapshot.members ?? []); setSquadSizes(snapshot.squadSizes ?? { teamA: 2, teamB: 2 });
-    setShootoutAttempts(snapshot.shootoutAttempts ?? []); setShootoutWinner(snapshot.shootoutWinner ?? null); setShootoutMemberId(''); setShowSavedMatches(false);
+    setActiveTournamentFixture(null);
+    setShootoutAttempts(snapshot.shootoutAttempts ?? []); setShootoutWinner(snapshot.shootoutWinner ?? null); setShootoutMemberId('');
     setGoalCelebration(null);
     setAiSummary([]); setAiSummaryError(''); setAiSummaryStatus('idle');
     chatControllerRef.current?.abort(); chatControllerRef.current = null;
@@ -717,13 +941,90 @@ function App() {
     localStorage.setItem(savedMatchesKey, JSON.stringify(nextMatches));
   };
 
-  const updateMember = (id: number, field: 'name' | 'number', value: string) => setMembers((current) => current.map((member) => member.id === id ? { ...member, [field]: value } : member));
+  const updateMember = (id: number, field: 'name' | 'number' | 'position', value: string) => setMembers((current) => current.map((member) => {
+    if (member.id !== id) return member;
+    if (field === 'position') return { ...member, position: value ? value as PlayerPosition : undefined };
+    return { ...member, [field]: value };
+  }));
   const addMember = (team: TeamKey) => {
     const name = newMemberName.trim();
     if (!name) return;
     if (members.filter((member) => member.team === team).length >= squadSizes[team]) return;
     setMembers((current) => [...current, { id: Date.now(), name, number: newMemberNumber.trim(), team }]);
     setNewMemberName(''); setNewMemberNumber(''); setShowMemberForm(null);
+  };
+
+  const createTournament = () => {
+    const name = draftTournamentName.trim();
+    if (!name) return;
+    const tournamentId = `t-${Date.now()}`;
+    const firstStage: TournamentStage = { id: `${tournamentId}-stage-1`, name: 'Stage 1', format: draftTournamentFormat, groupCount: 1, qualifiersPerGroup: 2 };
+    const tournament: Tournament = { id: tournamentId, name, format: draftTournamentFormat, stages: [firstStage], teams: [], fixtures: [], status: 'setup' };
+    setTournaments((current) => [tournament, ...current]);
+    setDraftTournamentName('');
+  };
+
+  const updateTournamentStage = (tournamentId: string, stageId: string, update: Partial<TournamentStage>) => setTournaments((current) => current.map((tournament) => {
+    if (tournament.id !== tournamentId || tournament.status !== 'setup') return tournament;
+    const stages = tournamentStages(tournament).map((stage) => stage.id === stageId ? { ...stage, ...update } : stage);
+    return { ...tournament, stages, format: stages[0]?.format ?? tournament.format };
+  }));
+
+  const addTournamentStage = (tournamentId: string) => setTournaments((current) => current.map((tournament) => {
+    if (tournament.id !== tournamentId || tournament.status !== 'setup') return tournament;
+    const stages = tournamentStages(tournament);
+    return { ...tournament, stages: [...stages, { id: `${tournament.id}-stage-${stages.length + 1}-${Date.now()}`, name: `Stage ${stages.length + 1}`, format: 'knockout', groupCount: 1, qualifiersPerGroup: 2 }] };
+  }));
+
+  const removeTournamentStage = (tournamentId: string, stageId: string) => setTournaments((current) => current.map((tournament) => {
+    if (tournament.id !== tournamentId || tournament.status !== 'setup') return tournament;
+    const stages = tournamentStages(tournament).filter((stage) => stage.id !== stageId);
+    const remaining = stages.length ? stages : [{ id: `${tournament.id}-stage-1`, name: 'Stage 1', format: tournament.format, groupCount: 1, qualifiersPerGroup: 2 }];
+    return { ...tournament, stages: remaining, format: remaining[0].format };
+  }));
+
+  const addTournamentTeam = (tournamentId: string) => {
+    const name = draftTournamentTeamName.trim();
+    const selectedPlayers = members.filter((member) => draftTournamentMemberIds.includes(member.id));
+    if (!name || selectedPlayers.length === 0) return;
+    setTournaments((current) => current.map((tournament) => tournament.id === tournamentId && tournament.status === 'setup'
+      ? { ...tournament, teams: [...tournament.teams, { id: `team-${Date.now()}`, name, players: selectedPlayers.map((member) => ({ ...member })) }] }
+      : tournament));
+    setDraftTournamentTeamName('');
+    setDraftTournamentMemberIds([]);
+    setDraftTeamTournamentId(null);
+  };
+
+  const generateTournamentSchedule = (tournamentId: string) => {
+    setTournaments((current) => current.map((tournament) => {
+      if (tournament.id !== tournamentId || tournament.status !== 'setup' || tournament.teams.length < 2) return tournament;
+      const firstStage = buildTournamentStage(tournament, 0, tournament.teams.map((team) => team.id));
+      if (!firstStage.stage || firstStage.fixtures.length === 0) return tournament;
+      return { ...tournament, stages: [firstStage.stage, ...tournamentStages(tournament).slice(1)], fixtures: firstStage.fixtures, status: 'scheduled' };
+    }));
+  };
+
+  const startTournamentFixture = (tournament: Tournament, fixture: TournamentFixture) => {
+    if (fixture.status !== 'scheduled' || !fixture.awayTeamId) return;
+    const home = tournament.teams.find((team) => team.id === fixture.homeTeamId);
+    const away = tournament.teams.find((team) => team.id === fixture.awayTeamId);
+    if (!home || !away) return;
+
+    setActiveTournamentFixture({ tournamentId: tournament.id, fixtureId: fixture.id, homeTeamId: home.id, awayTeamId: away.id, format: tournamentStages(tournament)[fixture.stageIndex ?? 0]?.format ?? tournament.format });
+    setTeamA(home.name); setTeamB(away.name);
+    setMembers([
+      ...home.players.map((member) => ({ ...member, team: 'teamA' as const })),
+      ...away.players.map((member) => ({ ...member, team: 'teamB' as const })),
+    ]);
+    setSquadSizes({ teamA: Math.max(1, home.players.length), teamB: Math.max(1, away.players.length) });
+    setStats({ teamA: { ...initialStats }, teamB: { ...initialStats } });
+    setSeconds(0); setIsRunning(false); setEvents([]); setDurationMode(90); setCustomRegulationMinutes(90);
+    setExtraTime(false); setExtraTimeStartSeconds(null); setPhase('first-half'); setMatchLimitSeconds(45 * 60); setInStoppage(false);
+    setShowStoppagePrompt(false); setStoppageStartedAt(null); setStoppageMinutes(3);
+    setShootoutAttempts([]); setShootoutWinner(null); setShootoutMemberId('');
+    setAiSummary([]); setAiSummaryError(''); setAiSummaryStatus('idle');
+    setChatMessages([]); setChatDraft(''); setChatError(''); setChatSending(false); setShowCommentator(false);
+    setAppPage('match');
   };
 
   const selectDuration = (option: DurationMode) => {
@@ -943,15 +1244,22 @@ function App() {
         </div>
       )}
       <header className="topbar">
-        <div><p className="eyebrow">MATCH CENTRE / {period}</p><h1>Football scoreboard</h1></div>
+        <div><p className="eyebrow">{appPage === 'match' ? `MATCH CENTRE / ${period}` : `MATCH CENTRE / ${appPage.toUpperCase()}`}</p><h1>{appPage === 'match' ? 'Football scoreboard' : appPage === 'squads' ? 'Squads' : appPage === 'tournaments' ? 'Tournaments' : 'Match history'}</h1></div>
         <div className="top-actions">
-          <label className="toggle-control"><input type="checkbox" checked={compactMode} onChange={(event) => setCompactMode(event.target.checked)} /><span className="toggle-track"></span><span>Compact</span></label>
-          <label className="sound-control"><input type="checkbox" checked={soundEnabled} onChange={(event) => setSoundEnabled(event.target.checked)} /><span>{soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}</span><span>Sound</span></label>
-          <button className="saved-button" onClick={() => setShowSavedMatches((visible) => !visible)}>Saved ({savedMatches.length})</button>
-          <button className="reset-button" onClick={resetMatch}><RotateCcw size={14} /> Reset match</button>
+          {appPage === 'match' && <>
+            <label className="toggle-control"><input type="checkbox" checked={compactMode} onChange={(event) => setCompactMode(event.target.checked)} /><span className="toggle-track"></span><span>Compact</span></label>
+            <label className="sound-control"><input type="checkbox" checked={soundEnabled} onChange={(event) => setSoundEnabled(event.target.checked)} /><span>{soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}</span><span>Sound</span></label>
+            <button className="reset-button" onClick={resetMatch}><RotateCcw size={14} /> Reset match</button>
+          </>}
         </div>
       </header>
-      {showSavedMatches && <section className="saved-panel"><div className="panel-heading"><div><p className="eyebrow">LOCAL STORAGE</p><h2>Saved matches</h2></div><button className="close-saved" onClick={() => setShowSavedMatches(false)} aria-label="Close saved matches">×</button></div>{savedMatches.length === 0 ? <div className="empty-state"><p>No saved matches yet.</p></div> : <div className="saved-list">{savedMatches.map((match) => <div className="saved-row" key={match.id}><div><strong>{match.teamA} {match.stats.teamA.goals} — {match.stats.teamB.goals} {match.teamB}</strong><span>{match.savedAt} · {match.events.length} events</span></div><button onClick={() => loadMatch(match)}>Load</button><button onClick={() => deleteSavedMatch(match.id)} aria-label={`Delete saved match from ${match.savedAt}`}><Trash2 size={15} /></button></div>)}</div>}</section>}
+      <nav className="app-navigation" aria-label="Main views">
+        <button className={appPage === 'match' ? 'active' : ''} aria-current={appPage === 'match' ? 'page' : undefined} onClick={() => setAppPage('match')}><LayoutDashboard size={16} /> Match</button>
+        <button className={appPage === 'squads' ? 'active' : ''} aria-current={appPage === 'squads' ? 'page' : undefined} onClick={() => setAppPage('squads')}><Users size={16} /> Squads</button>
+        <button className={appPage === 'tournaments' ? 'active' : ''} aria-current={appPage === 'tournaments' ? 'page' : undefined} onClick={() => setAppPage('tournaments')}><Trophy size={16} /> Tournaments</button>
+        <button className={appPage === 'history' ? 'active' : ''} aria-current={appPage === 'history' ? 'page' : undefined} onClick={() => setAppPage('history')}><Archive size={16} /> History <span>{savedMatches.length}</span></button>
+      </nav>
+      {appPage === 'match' && <>
       <section className="scoreboard-hero">
         {goalCelebration && <div key={goalCelebration.id} className={`goal-burst ${goalCelebration.team}`} aria-live="polite"><Sparkles size={18} /><strong>GOAL</strong><span>{teamName(goalCelebration.team)}</span></div>}
         <div className="match-meta"><span>{extraTime ? 'EXTRA TIME' : `${regulationMinutes} MIN MATCH`}</span><span className={isRunning ? 'live-dot' : ''}>{isRunning ? 'LIVE' : showStoppagePrompt ? 'SET STOPPAGE' : phase === 'half-time' || phase === 'extra-half-time' ? 'WAITING FOR REFEREE' : phase === 'shootout' ? 'SHOOTOUT' : phase === 'finished' ? 'COMPLETE' : 'READY'}</span></div>
@@ -1013,21 +1321,6 @@ function App() {
       )}
       <div className="dashboard-grid">
         {renderTeamCard('teamA', 'coral')}{renderTeamCard('teamB', 'mint')}
-        <section className="members-panel">
-          <div className="panel-heading"><div><p className="eyebrow">SQUAD LIST</p><h2>Members</h2></div><span>{members.length} / {squadSizes.teamA + squadSizes.teamB} players</span></div>
-          <div className="member-columns">{(['teamA', 'teamB'] as TeamKey[]).map((team) => {
-            const teamMembers = members.filter((member) => member.team === team);
-            const sizeChoice = rosterPresets.includes(squadSizes[team]) ? String(squadSizes[team]) : 'custom';
-            return <div className="member-column" key={team}>
-              <p className="member-team-name"><span className={`member-dot ${team === 'teamA' ? 'coral-dot' : 'mint-dot'}`}></span>{teamName(team)}<span className="roster-count">{teamMembers.length}/{squadSizes[team]}</span></p>
-              <label className="event-field roster-size">Roster size<select value={sizeChoice} onChange={(event) => setRosterSize(team, event.target.value === 'custom' ? 3 : Number(event.target.value))}><option value="1">1v1 · 1 player</option><option value="2">2v2 · 2 players</option><option value="11">11v11 · 11 players</option><option value="custom">Custom</option></select></label>
-              {sizeChoice === 'custom' && <label className="event-field roster-size">Custom players<input type="number" min="1" max="30" value={squadSizes[team]} onChange={(event) => setRosterSize(team, Number(event.target.value))} /></label>}
-              {showMemberForm === team && <div className="member-entry"><input autoFocus placeholder="Member name" value={newMemberName} onChange={(event) => setNewMemberName(event.target.value)} /><input className="number-input" aria-label="Optional player number" placeholder="# optional" value={newMemberNumber} onChange={(event) => setNewMemberNumber(event.target.value)} /><button disabled={!newMemberName.trim() || teamMembers.length >= squadSizes[team]} onClick={() => addMember(team)}>Add</button></div>}
-              {teamMembers.map((member) => <div className="member-row" key={member.id}><input className="number-entry" aria-label="Player number" placeholder="#" value={member.number} onChange={(event) => updateMember(member.id, 'number', event.target.value)} /><input aria-label="Player name" placeholder="Player name" value={member.name} onChange={(event) => updateMember(member.id, 'name', event.target.value)} /><button className="member-remove" onClick={() => setMembers((current) => current.filter((item) => item.id !== member.id))} aria-label={`Remove ${member.name}`}><Trash2 size={14} /></button></div>)}
-              <button className="add-member-button" disabled={teamMembers.length >= squadSizes[team]} onClick={() => setShowMemberForm(showMemberForm === team ? null : team)}><Plus size={14} /> Add member</button>
-            </div>;
-          })}</div>
-        </section>
         <section className="events-panel">
           <div className="panel-heading"><div><p className="eyebrow">MATCH LOG / {period}</p><h2>Timeline</h2></div><div className="timeline-actions"><button className="save-match-button" onClick={saveMatch}><Save size={14} /> Save match</button><span>{events.length} events</span></div></div>
           {events.length === 0 ? <div className="empty-state"><Clock3 size={23} /><p>Match events will appear here.</p></div> : <div className="event-list">{events.map((item) => <div className={`event-row ${item.isDisallowedGoal ? 'disallowed-event' : ''}`} key={item.id} role="listitem" tabIndex={0} onClick={() => openEventDetails(item)} onContextMenu={(event) => { event.preventDefault(); openEventMenu(item.id, event.clientX, event.clientY); }} onKeyDown={(event) => { if (event.target !== event.currentTarget) return; if (event.key === 'Enter') { event.preventDefault(); openEventDetails(item); } else if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') { event.preventDefault(); const rect = event.currentTarget.getBoundingClientRect(); openEventMenu(item.id, rect.right, rect.top); } }}>
@@ -1041,6 +1334,104 @@ function App() {
         <button role="menuitem" onClick={() => { const event = events.find((item) => item.id === contextMenu.eventId); if (event) deleteEvent(event); }}><Trash2 size={14} /> Delete event</button>
       </div>}
       <footer className="shortcut-bar"><span><kbd>Space</kbd> clock / restart half</span><span><kbd>G</kbd> goal</span><span><kbd>S</kbd> save</span><span><kbd>F</kbd> foul</span><span><kbd>Y</kbd> yellow</span><span><kbd>R</kbd> red</span><span><kbd>C</kbd> corner</span><span><kbd>K</kbd> goal kick</span><span><kbd>P</kbd> penalty</span><span><kbd>T</kbd> free kick</span><span><kbd>Shift</kbd> + key · Team B</span><span>Event keys open player selection</span></footer>
+      </>}
+      {appPage === 'squads' && <section className="members-panel page-panel">
+        <div className="panel-heading"><div><p className="eyebrow">PLAYER ROSTER</p><h2>Squads</h2></div><span>{members.length} / {squadSizes.teamA + squadSizes.teamB} players</span></div>
+        <div className="member-columns">{(['teamA', 'teamB'] as TeamKey[]).map((team) => {
+          const teamMembers = members.filter((member) => member.team === team);
+          const sizeChoice = rosterPresets.includes(squadSizes[team]) ? String(squadSizes[team]) : 'custom';
+          return <div className="member-column" key={team}>
+            <p className="member-team-name"><span className={`member-dot ${team === 'teamA' ? 'coral-dot' : 'mint-dot'}`}></span>{teamName(team)}<span className="roster-count">{teamMembers.length}/{squadSizes[team]}</span></p>
+            <label className="event-field roster-size">Roster size<select value={sizeChoice} onChange={(event) => setRosterSize(team, event.target.value === 'custom' ? 3 : Number(event.target.value))}><option value="1">1v1 · 1 player</option><option value="2">2v2 · 2 players</option><option value="11">11v11 · 11 players</option><option value="custom">Custom</option></select></label>
+            {sizeChoice === 'custom' && <label className="event-field roster-size">Custom players<input type="number" min="1" max="30" value={squadSizes[team]} onChange={(event) => setRosterSize(team, Number(event.target.value))} /></label>}
+            {showMemberForm === team && <div className="member-entry"><input autoFocus placeholder="Player name" value={newMemberName} onChange={(event) => setNewMemberName(event.target.value)} /><input className="number-input" aria-label="Optional player number" placeholder="# optional" value={newMemberNumber} onChange={(event) => setNewMemberNumber(event.target.value)} /><button disabled={!newMemberName.trim() || teamMembers.length >= squadSizes[team]} onClick={() => addMember(team)}>Add player</button></div>}
+            {groupMembersByPosition(teamMembers).map((group) => <section className="squad-position-group" key={group.key}>
+              <h3>{group.label}</h3>
+              {group.members.map((member) => <div className="member-row" key={member.id}>
+                <div className="member-main-fields">
+                  <input className="number-entry" aria-label={`${member.name || 'Player'} number`} placeholder="#" value={member.number} onChange={(event) => updateMember(member.id, 'number', event.target.value)} />
+                  <input aria-label={`${member.name || 'Player'} name`} placeholder="Player name" value={member.name} onChange={(event) => updateMember(member.id, 'name', event.target.value)} />
+                  <button className="member-remove" onClick={() => setMembers((current) => current.filter((item) => item.id !== member.id))} aria-label={`Remove ${member.name}`}><Trash2 size={14} /></button>
+                </div>
+                <label className="member-position-control"><span>Position</span><select aria-label={`${member.name || 'Player'} position`} value={member.position ?? ''} onChange={(event) => updateMember(member.id, 'position', event.target.value)}>
+                  <option value="">Auto · {inferredPosition(member.number) ?? 'Unassigned'}</option>
+                  <option value="striker">Striker</option><option value="winger">Winger</option><option value="midfielder">Midfielder</option><option value="centerBack">Centre-back</option><option value="fullback">Fullback</option><option value="goalkeeper">Goalkeeper</option>
+                </select></label>
+              </div>)}
+            </section>)}
+            <button className="add-member-button" disabled={teamMembers.length >= squadSizes[team]} onClick={() => setShowMemberForm(showMemberForm === team ? null : team)}><Plus size={14} /> Add player</button>
+          </div>;
+        })}</div>
+      </section>}
+      {appPage === 'tournaments' && <section className="tournaments-page">
+        <header className="page-heading"><div><p className="eyebrow">FIXTURES · TEAMS · RESULTS</p><h2>Tournaments</h2></div><span>{tournaments.length} saved</span></header>
+        <form className="tournament-create-form" onSubmit={(event) => { event.preventDefault(); createTournament(); }}>
+          <label className="event-field">Tournament name<input placeholder="e.g. Sunday Cup" value={draftTournamentName} onChange={(event) => setDraftTournamentName(event.target.value)} required /></label>
+          <label className="event-field">Format<select value={draftTournamentFormat} onChange={(event) => setDraftTournamentFormat(event.target.value as TournamentFormat)}><option value="roundRobin">Round robin</option><option value="knockout">Knockout</option></select></label>
+          <button className="dialog-confirm" type="submit" disabled={!draftTournamentName.trim()}><Plus size={15} /> Create tournament</button>
+        </form>
+        {tournaments.length === 0 ? <div className="empty-state"><Trophy size={22} /><p>Create a tournament, assemble teams from Squads, then build its fixtures.</p></div> : <div className="tournament-list">
+          {tournaments.map((tournament) => {
+            const usedPlayerIds = new Set(tournament.teams.flatMap((team) => team.players.map((player) => player.id)));
+            const availablePlayers = members.filter((member) => !usedPlayerIds.has(member.id));
+            const teamFor = (id: string) => tournament.teams.find((team) => team.id === id);
+            const stages = tournamentStages(tournament);
+            return <article className="tournament-item" key={tournament.id}>
+              <header className="tournament-item-header"><div><p className="eyebrow">{stages.map((stage) => `${stage.name}: ${stage.format === 'roundRobin' ? 'GROUPS' : 'KNOCKOUT'}`).join(' → ')} · {tournament.status.toUpperCase()}</p><h3>{tournament.name}</h3></div><span>{tournament.teams.length} teams</span></header>
+              {tournament.teams.length > 0 && <div className="tournament-teams">{tournament.teams.map((team) => <div className="tournament-team" key={team.id}><strong>{team.name}</strong><span>{team.players.map((player) => `${player.number ? `#${player.number} ` : ''}${player.name}`).join(', ') || 'No roster'}</span></div>)}</div>}
+              {tournament.status === 'setup' && <>
+                <section className="tournament-stage-builder">
+                  <div className="stage-builder-heading"><h4>Competition stages</h4><button className="add-member-button" onClick={() => addTournamentStage(tournament.id)}><Plus size={14} /> Add stage</button></div>
+                  {stages.map((stage, stageIndex) => <div className="tournament-stage-row" key={stage.id}>
+                    <label className="event-field">Stage name<input value={stage.name} onChange={(event) => updateTournamentStage(tournament.id, stage.id, { name: event.target.value })} /></label>
+                    <label className="event-field">Format<select value={stage.format} onChange={(event) => updateTournamentStage(tournament.id, stage.id, { format: event.target.value as TournamentFormat })}><option value="roundRobin">Round robin groups</option><option value="knockout">Knockout</option></select></label>
+                    {stage.format === 'roundRobin' ? <>
+                      <label className="event-field">Groups<input type="number" min="1" max={Math.max(1, tournament.teams.length)} value={stage.groupCount} onChange={(event) => updateTournamentStage(tournament.id, stage.id, { groupCount: Math.max(1, Math.min(30, Number(event.target.value))) })} /></label>
+                      {stageIndex < stages.length - 1 && <label className="event-field">Qualify per group<input type="number" min="1" max="30" value={stage.qualifiersPerGroup} onChange={(event) => updateTournamentStage(tournament.id, stage.id, { qualifiersPerGroup: Math.max(1, Math.min(30, Number(event.target.value))) })} /></label>}
+                    </> : <p className="stage-rule">Single-elimination bracket · byes generated when needed</p>}
+                    {stages.length > 1 && <button className="stage-remove" aria-label={`Remove ${stage.name}`} onClick={() => removeTournamentStage(tournament.id, stage.id)}><Trash2 size={15} /></button>}
+                  </div>)}
+                </section>
+                {draftTeamTournamentId === tournament.id ? <div className="tournament-team-builder">
+                  <label className="event-field">Team name<input placeholder="Team name" value={draftTournamentTeamName} onChange={(event) => setDraftTournamentTeamName(event.target.value)} /></label>
+                  <p className="tournament-roster-label">Choose players from Squads</p>
+                  {availablePlayers.length === 0 ? <p className="dialog-copy">No available players. Add players in Squads or remove one from another team.</p> : <div className="tournament-player-pool">{availablePlayers.map((member) => <label key={member.id}><input type="checkbox" checked={draftTournamentMemberIds.includes(member.id)} onChange={(event) => setDraftTournamentMemberIds((current) => event.target.checked ? [...current, member.id] : current.filter((id) => id !== member.id))} /><span>{member.number ? `#${member.number} ` : ''}{member.name}</span><small>{memberPosition(member) ?? 'Position not set'}</small></label>)}</div>}
+                  <div className="tournament-form-actions"><button className="dialog-cancel" type="button" onClick={() => { setDraftTeamTournamentId(null); setDraftTournamentMemberIds([]); }}>Cancel</button><button type="button" className="dialog-confirm" disabled={!draftTournamentTeamName.trim() || draftTournamentMemberIds.length === 0} onClick={() => addTournamentTeam(tournament.id)}>Add team</button></div>
+                </div> : <button className="add-member-button tournament-add-team" onClick={() => { setDraftTeamTournamentId(tournament.id); setDraftTournamentTeamName(''); setDraftTournamentMemberIds([]); }}><Plus size={14} /> Add tournament team</button>}
+                <button className="dialog-confirm schedule-button" disabled={tournament.teams.length < 2} onClick={() => generateTournamentSchedule(tournament.id)}>Generate {stages.length === 1 ? stages[0].format === 'roundRobin' ? 'fixtures' : 'bracket' : 'tournament fixtures'}</button>
+              </>}
+              {tournament.status === 'complete' && stages[stages.length - 1]?.format === 'knockout' && <p className="tournament-winner">Champion: {teamFor([...tournament.fixtures].filter((fixture) => fixture.status === 'completed').sort((left, right) => (right.stageIndex ?? 0) - (left.stageIndex ?? 0) || right.round - left.round)[0]?.winnerTeamId ?? '')?.name ?? 'Tournament complete'}</p>}
+              {stages.map((stage, stageIndex) => stage.format === 'roundRobin' && tournament.fixtures.some((fixture) => (fixture.stageIndex ?? 0) === stageIndex && fixture.status === 'completed') && <div className="standings-table-wrap" key={stage.id}>
+                <h4>{stage.name} standings</h4>
+                {(stage.groups ?? [tournament.teams.map((team) => team.id)]).map((group, groupIndex) => <div className="stage-standings" key={`${stage.id}-${groupIndex}`}>
+                  {(stage.groups?.length ?? 0) > 1 && <h5>Group {String.fromCharCode(65 + groupIndex)}</h5>}
+                  <table className="standings-table"><thead><tr><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead><tbody>{calculateStandings(tournament, group, stageIndex).map((row) => <tr key={row.team.id}><td>{row.team.name}</td><td>{row.played}</td><td>{row.wins}</td><td>{row.draws}</td><td>{row.losses}</td><td>{row.goalsFor - row.goalsAgainst}</td><td><strong>{row.points}</strong></td></tr>)}</tbody></table>
+                </div>)}
+              </div>)}
+              {tournament.fixtures.length > 0 && <div className="fixture-list">{stages.map((stage, stageIndex) => {
+                const stageFixtures = tournament.fixtures.filter((fixture) => (fixture.stageIndex ?? 0) === stageIndex);
+                if (!stageFixtures.length) return null;
+                const groupIndexes = stage.format === 'roundRobin' ? [...new Set(stageFixtures.map((fixture) => fixture.groupIndex ?? 0))] : [undefined];
+                return <section className="fixture-stage" key={stage.id}><header><h4>{stage.name}</h4><span>{stage.format === 'roundRobin' ? `${stage.groups?.length ?? 1} group${(stage.groups?.length ?? 1) === 1 ? '' : 's'}` : 'Single elimination'}</span></header>
+                  {groupIndexes.map((groupIndex) => {
+                    const groupFixtures = groupIndex === undefined ? stageFixtures : stageFixtures.filter((fixture) => (fixture.groupIndex ?? 0) === groupIndex);
+                    const rounds = [...new Set(groupFixtures.map((fixture) => fixture.round))].sort((left, right) => left - right);
+                    return <div className="fixture-group" key={`${stage.id}-${groupIndex ?? 'knockout'}`}>
+                      {groupIndex !== undefined && (stage.groups?.length ?? 1) > 1 && <h5>Group {String.fromCharCode(65 + groupIndex)}</h5>}
+                      {rounds.map((round) => <section className="fixture-round" key={round}><h5>{stage.format === 'knockout' ? `Round ${round}` : `Matchday ${round}`}</h5>{groupFixtures.filter((fixture) => fixture.round === round).map((fixture) => {
+                        const home = teamFor(fixture.homeTeamId);
+                        const away = fixture.awayTeamId ? teamFor(fixture.awayTeamId) : undefined;
+                        return <div className="fixture-row" key={fixture.id}><div className="fixture-versus"><strong>{home?.name ?? 'TBD'}</strong>{fixture.status === 'bye' ? <span>BYE</span> : fixture.status === 'completed' ? <b>{fixture.homeScore}–{fixture.awayScore}</b> : <span>vs</span>}<strong>{away?.name ?? (fixture.status === 'bye' ? 'Advances' : 'TBD')}</strong></div>{fixture.status === 'scheduled' && <button className="dialog-confirm" onClick={() => startTournamentFixture(tournament, fixture)}>Play match</button>}{fixture.status === 'completed' && fixture.winnerTeamId && <small>{teamFor(fixture.winnerTeamId)?.name} advance</small>}</div>;
+                      })}</section>)}
+                    </div>;
+                  })}
+                </section>;
+              })}</div>}
+            </article>;
+          })}
+        </div>}
+      </section>}
+      {appPage === 'history' && <section className="saved-panel page-panel"><div className="panel-heading"><div><p className="eyebrow">LOCAL STORAGE</p><h2>Match history</h2></div><span>{savedMatches.length} matches</span></div>{savedMatches.length === 0 ? <div className="empty-state"><p>No saved matches yet.</p></div> : <div className="saved-list">{savedMatches.map((match) => <div className="saved-row" key={match.id}><div><strong>{match.teamA} {match.stats.teamA.goals} — {match.stats.teamB.goals} {match.teamB}</strong><span>{match.savedAt} · {match.events.length} events</span></div><button onClick={() => { loadMatch(match); setAppPage('match'); }}>Load</button><button onClick={() => deleteSavedMatch(match.id)} aria-label={`Delete saved match from ${match.savedAt}`}><Trash2 size={15} /></button></div>)}</div>}</section>}
     </main>
   );
 }

@@ -287,6 +287,99 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   .stoppage-clock { animation: none; }
 }
 
+.app-navigation { align-items: center; border-bottom: 1px solid #dfe0d7; display: flex; gap: 5px; margin: -12px 0 22px; overflow-x: auto; padding: 0 0 9px; }
+.app-navigation button { align-items: center; background: transparent; border: 0; border-radius: 6px; color: #68736a; cursor: pointer; display: inline-flex; flex: 0 0 auto; font-size: .82rem; gap: 8px; padding: 9px 12px; }
+.app-navigation button:hover { background: #e9e9e1; color: #26332c; }
+.app-navigation button.active { background: #202a27; color: #fffefa; }
+.app-navigation button span { color: inherit; font: .68rem 'DM Mono', monospace; opacity: .7; }
+.page-panel, .tournaments-page { margin-top: 0; }
+.squad-position-group { margin: 15px 0 4px; }
+.squad-position-group > h3 { border-bottom: 1px solid #e7e5dd; color: #67736a; font-size: .72rem; font-weight: 700; margin: 0; padding: 0 0 6px; text-transform: uppercase; }
+.member-row { align-items: stretch; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) 185px; }
+.member-main-fields { align-items: center; display: flex; gap: 9px; min-width: 0; }
+.member-main-fields .number-entry { flex: 0 0 48px; }
+.member-main-fields > input:not(.number-entry) { min-width: 0; width: 0; }
+.member-position-control { align-content: center; color: #899188; display: grid; font-size: .63rem; gap: 3px; }
+.member-position-control select { background: #f7f5ee; border: 1px solid #e2e0d7; border-radius: 5px; color: #4b554e; font: inherit; min-width: 0; padding: 6px 7px; }
+.member-picker-group { display: grid; gap: 6px; }
+.member-picker-group h3 { color: #7a857c; font-size: .67rem; letter-spacing: .06em; margin: 10px 0 0; text-transform: uppercase; }
+.member-position-label { color: #8d978d; font-size: .65rem; margin-left: auto; text-transform: capitalize; }
+.page-heading, .tournament-item-header { align-items: center; display: flex; justify-content: space-between; }
+.page-heading { margin: 2px 0 18px; }
+.page-heading h2 { font-size: 1.5rem; }
+.page-heading > span, .tournament-item-header > span { color: #8b948b; font: .68rem 'DM Mono', monospace; }
+.tournament-create-form { align-items: end; background: #fffefa; border: 1px solid #e2e0d7; border-radius: 10px; display: grid; gap: 12px; grid-template-columns: minmax(0, 1.5fr) minmax(180px, .7fr) auto; margin-bottom: 18px; padding: 16px; }
+.tournament-create-form .event-field { margin: 0; }
+.tournament-create-form .dialog-confirm { align-items: center; display: inline-flex; gap: 7px; justify-content: center; min-height: 38px; white-space: nowrap; }
+.tournament-list { display: grid; gap: 14px; }
+.tournament-item { background: #fffefa; border: 1px solid #e2e0d7; border-radius: 10px; padding: 18px; }
+.tournament-item-header { border-bottom: 1px solid #ecebe4; padding-bottom: 12px; }
+.tournament-item-header h3 { color: #27322c; font-size: 1.05rem; margin: 0; }
+.tournament-item-header .eyebrow { margin-bottom: 5px; }
+.tournament-teams { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); padding: 13px 0; }
+.tournament-team { border-left: 2px solid #75c8a7; display: grid; gap: 4px; padding-left: 9px; }
+.tournament-team strong { color: #354039; font-size: .8rem; }
+.tournament-team span { color: #828b82; font-size: .7rem; line-height: 1.4; }
+.tournament-team-builder { background: #f8f7f1; border: 1px solid #e4e3db; border-radius: 7px; margin: 10px 0; padding: 13px; }
+.tournament-stage-builder { border-bottom: 1px solid #ecebe4; margin: 4px 0 12px; padding: 0 0 12px; }
+.stage-builder-heading { align-items: center; display: flex; justify-content: space-between; }
+.stage-builder-heading h4 { color: #68746b; font-size: .7rem; margin: 0; text-transform: uppercase; }
+.tournament-stage-row { align-items: end; border-top: 1px solid #efeee8; display: grid; gap: 9px; grid-template-columns: minmax(120px, 1fr) minmax(150px, 1fr) 92px 126px 30px; padding: 10px 0; }
+.tournament-stage-row .event-field { margin: 0; }
+.stage-rule { align-self: center; color: #7d877e; font-size: .72rem; margin: 0; }
+.stage-remove { align-items: center; background: transparent; border: 0; color: #929b92; cursor: pointer; display: inline-flex; height: 34px; justify-content: center; width: 30px; }
+.stage-remove:hover { color: #b84138; }
+.tournament-team-builder > .event-field { margin-top: 0; }
+.tournament-roster-label { color: #6d786f; font-size: .72rem; font-weight: 600; margin: 10px 0 6px; }
+.tournament-player-pool { background: #fffefa; border: 1px solid #e2e0d7; border-radius: 6px; max-height: 180px; overflow-y: auto; padding: 4px 10px; }
+.tournament-player-pool label { align-items: center; border-bottom: 1px solid #efeee8; display: flex; gap: 8px; min-height: 35px; }
+.tournament-player-pool label:last-child { border-bottom: 0; }
+.tournament-player-pool input { accent-color: #75c8a7; }
+.tournament-player-pool span { color: #3d4941; flex: 1; font-size: .76rem; }
+.tournament-player-pool small { color: #929a91; font-size: .65rem; text-transform: capitalize; }
+.tournament-form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 11px; }
+.tournament-form-actions button { padding: 8px 11px; }
+.tournament-add-team { margin: 8px 0; }
+.schedule-button { display: block; margin-top: 8px; padding: 9px 12px; }
+.schedule-button:disabled { cursor: not-allowed; opacity: .4; }
+.fixture-list { border-top: 1px solid #ecebe4; margin-top: 13px; }
+.fixture-stage { border-bottom: 1px solid #e8e7df; padding: 12px 0; }
+.fixture-stage:last-child { border-bottom: 0; }
+.fixture-stage > header { align-items: baseline; display: flex; gap: 10px; justify-content: space-between; }
+.fixture-stage > header h4 { color: #39453d; font-size: .82rem; margin: 0; }
+.fixture-stage > header span { color: #929a91; font: .64rem 'DM Mono', monospace; text-transform: uppercase; }
+.fixture-group { margin-top: 8px; }
+.fixture-group > h5, .fixture-round > h5, .stage-standings > h5 { color: #818a81; font-size: .68rem; margin: 8px 0 3px; text-transform: uppercase; }
+.stage-standings { margin-top: 8px; }
+.fixture-round { margin-top: 13px; }
+.fixture-round h4, .standings-table-wrap h4 { color: #68746b; font-size: .7rem; margin: 0 0 6px; text-transform: uppercase; }
+.fixture-row { align-items: center; border-bottom: 1px solid #efeee8; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) auto; padding: 9px 0; }
+.fixture-versus { align-items: center; display: flex; flex-wrap: wrap; font-size: .76rem; gap: 9px; }
+.fixture-versus strong { color: #354039; }
+.fixture-versus span, .fixture-versus b { color: #718078; font: .72rem 'DM Mono', monospace; }
+.fixture-row > small { color: #78817a; font-size: .68rem; grid-column: 1 / -1; }
+.fixture-row > button { padding: 7px 10px; }
+.standings-table-wrap { margin-top: 12px; overflow-x: auto; }
+.standings-table { border-collapse: collapse; font-size: .72rem; min-width: 420px; width: 100%; }
+.standings-table th { color: #859087; font: 500 .62rem 'DM Mono', monospace; text-align: left; text-transform: uppercase; }
+.standings-table td, .standings-table th { border-bottom: 1px solid #efeee8; padding: 7px 6px; }
+.standings-table td { color: #536057; }
+.tournament-winner { background: #edf5ee; border-radius: 5px; color: #426650; font-size: .8rem; font-weight: 700; margin: 14px 0 0; padding: 10px 12px; }
+
+@media (max-width: 680px) {
+	.app-navigation { margin-top: -6px; }
+	.tournament-create-form { grid-template-columns: minmax(0, 1fr); }
+	.tournament-create-form .dialog-confirm { justify-self: start; }
+	.tournament-stage-row { grid-template-columns: minmax(0, 1fr) 34px; }
+	.tournament-stage-row .event-field { grid-column: 1 / -1; }
+	.tournament-stage-row .stage-rule { grid-column: 1; }
+	.tournament-stage-row .stage-remove { grid-column: 2; grid-row: 1; }
+	.member-row { grid-template-columns: minmax(0, 1fr); }
+	.member-position-control { grid-template-columns: 56px minmax(0, 1fr); }
+	.fixture-row { align-items: stretch; grid-template-columns: minmax(0, 1fr); }
+	.fixture-row > button { justify-self: start; }
+}
+
 .chat-heading { align-items: center; display: flex; justify-content: space-between; margin-bottom: 9px; }
 .chat-heading h3 { color: #354039; font-size: .82rem; margin: 0; }
 .chat-heading span { color: #8b948b; font: .62rem 'DM Mono', monospace; text-transform: uppercase; }

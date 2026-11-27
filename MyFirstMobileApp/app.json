@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "MyFirstMobileApp",
-    "slug": "MyFirstMobileApp",
+    "name": "RashAnalyzer",
+    "slug": "RashAnalyzerApp",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
-    "scheme": "myfirstmobileapp",
+    "icon": "./assets/images/RashAnalyzerAppLogoRainbowversion.png",
+    "scheme": "rashanalyzerapp",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon"
@@ -13,9 +13,8 @@
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "foregroundImage": "./assets/images/adaptive_foreground_rashanalyzerapp.png",
+        "monochromeImage": "./assets/images/monochromeapplogo.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.rashanalyzer.gigachadapp",
