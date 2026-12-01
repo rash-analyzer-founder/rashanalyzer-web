@@ -1,0 +1,38 @@
+[
+  {
+    "id": "bot_junior_lab",
+    "name": "Junior Lab Bot",
+    "roleTitle": "Starter Trainer",
+    "approxElo": 650,
+    "depth": 1,
+    "blunderRate": 0.35,
+    "description": "Friendly beginner bot for practicing piece safety and basic mates."
+  },
+  {
+    "id": "bot_worker",
+    "name": "Lab Worker Bot",
+    "roleTitle": "Department Worker",
+    "approxElo": 1100,
+    "depth": 2,
+    "blunderRate": 0.16,
+    "description": "Spots 1-move tactics and punishes hanging pieces consistently."
+  },
+  {
+    "id": "bot_commander",
+    "name": "Commander Bot",
+    "roleTitle": "Department Commander",
+    "approxElo": 1550,
+    "depth": 3,
+    "blunderRate": 0.06,
+    "description": "Balanced positional and tactical strength modeled for exam prep."
+  },
+  {
+    "id": "bot_grandmaster",
+    "name": "RashAnalyzer Prime",
+    "roleTitle": "Lab Benchmark Engine",
+    "approxElo": 2100,
+    "depth": 4,
+    "blunderRate": 0.01,
+    "description": "High-depth benchmark opponent for stress-testing openings and endgames."
+  }
+]

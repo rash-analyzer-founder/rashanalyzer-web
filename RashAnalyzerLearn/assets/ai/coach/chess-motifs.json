@@ -1,0 +1,22 @@
+{
+  "fork": [
+    "Nice! That move forks two targets at once.",
+    "Watch out—a knight or queen fork wins material there."
+  ],
+  "pin": [
+    "Good eye pinning that piece against their king.",
+    "Careful, moving that defender exposes a pin behind it."
+  ],
+  "hanging_piece": [
+    "Hold on—that piece is left undefended.",
+    "Clean capture! Their piece had no protection."
+  ],
+  "missed_mate": [
+    "Look closer—you had checkmate right on the board.",
+    "There was a forced mate sequence available there."
+  ],
+  "brilliant_sac": [
+    "Brilliant sacrifice! Giving up material opens up their king.",
+    "Bold and sound—that sacrifice leads to a winning attack."
+  ]
+}

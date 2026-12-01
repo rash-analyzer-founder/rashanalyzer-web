@@ -1,0 +1,18 @@
+{
+  "sign_error": [
+    "Double-check the negative sign—multiplying or dividing flips signs.",
+    "Almost! Watch how the minus sign carries through."
+  ],
+  "order_of_ops": [
+    "Remember PEMDAS: exponents and multiplication come before addition.",
+    "Check the step order before combining those terms."
+  ],
+  "off_by_one": [
+    "Count the loop index carefully—arrays start at index zero.",
+    "Close! Check whether your boundary uses less-than or equal-to."
+  ],
+  "unit_mismatch": [
+    "Check your SI units—make sure meters and seconds match up.",
+    "Convert units first before plugging numbers into the formula."
+  ]
+}

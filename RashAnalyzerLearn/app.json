@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "RashAnalyzer Learn",
+    "slug": "rashanalyzer-learn",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "rashanalyzerlearn",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "com.rashanalyzer.learn",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#22C55E"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "com.rashanalyzer.learn"
+    },
+    "web": {
+      "output": "static"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-audio",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#22C55E"
+        }
+      ],
+      "./plugins/withBundledAiAssets"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}
