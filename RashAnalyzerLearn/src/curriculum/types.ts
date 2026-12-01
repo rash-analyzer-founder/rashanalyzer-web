@@ -1,3 +1,5 @@
+import type { LessonPage } from './blocks';
+
 export type ExerciseType =
   | 'multiple_choice'
   | 'tap_to_match'
@@ -69,6 +71,7 @@ export interface Lesson {
   title: string;
   xpReward: number;
   exercises: Exercise[];
+  pages?: LessonPage[];
 }
 
 export interface Unit {

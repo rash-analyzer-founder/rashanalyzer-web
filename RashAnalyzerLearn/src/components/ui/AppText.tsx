@@ -14,14 +14,18 @@ export type AppTextVariant =
   | 'caption'
   | 'meta';
 
+export type AppTextAccent = 'lexend' | 'inter' | 'displaySpecial' | 'mono';
+
 export interface AppTextProps extends TextProps {
   variant?: AppTextVariant;
   weight?: AppTextWeight;
   /**
-   * Default is Lexend Deca ('lexend'). Use 'inter' sparingly for dense metadata,
-   * PGN move notation, timestamps, and numeric stat tables.
+   * Default is Lexend Deca ('lexend').
+   * - 'inter': dense metadata, PGN notation, timestamps, numeric tables
+   * - 'displaySpecial': trophy banners, certificates, Football matchday headers
+   * - 'mono': CS code blocks, raw equations, FEN strings
    */
-  accent?: 'lexend' | 'inter';
+  accent?: AppTextAccent;
   muted?: boolean;
   color?: string;
 }
@@ -36,7 +40,13 @@ const VARIANT_STYLES: Record<AppTextVariant, Pick<TextStyle, 'fontSize' | 'lineH
   meta: { fontSize: 11, lineHeight: 15 },
 };
 
-function resolveFontFamily(accent: 'lexend' | 'inter', weight: AppTextWeight): string {
+function resolveFontFamily(accent: AppTextAccent, weight: AppTextWeight): string {
+  if (accent === 'displaySpecial') {
+    return FontFamilies.displaySpecialBold;
+  }
+  if (accent === 'mono') {
+    return FontFamilies.monoRegular;
+  }
   if (accent === 'inter') {
     switch (weight) {
       case 'medium':
@@ -77,7 +87,7 @@ export function AppText({
 }: AppTextProps) {
   const { colors } = useAppTheme();
 
-  const resolvedAccent: 'lexend' | 'inter' = accent ?? (variant === 'meta' ? 'inter' : 'lexend');
+  const resolvedAccent: AppTextAccent = accent ?? (variant === 'meta' ? 'inter' : 'lexend');
   const resolvedWeight: AppTextWeight =
     weight ??
     (variant === 'display' || variant === 'title'

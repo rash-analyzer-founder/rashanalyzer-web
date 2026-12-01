@@ -11,6 +11,11 @@ export const FontFamilies = {
   interMedium: 'Inter_500Medium',
   interSemiBold: 'Inter_600SemiBold',
   interBold: 'Inter_700Bold',
+
+  // Special-page accents (Certificates, Trophy banners, Football Matchday, Code blocks)
+  // Uses LexendDeca/monospace until SpaceGrotesk & JetBrainsMono packages are loaded in _layout.tsx.
+  displaySpecialBold: 'LexendDeca_800ExtraBold',
+  monoRegular: 'monospace',
 } as const;
 
 export const LightColors = {

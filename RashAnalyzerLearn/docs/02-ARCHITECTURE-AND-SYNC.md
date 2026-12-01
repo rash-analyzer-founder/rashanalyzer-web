@@ -1,20 +1,12 @@
-# 02 — System Architecture, AI Directory & Offline-First Sync
+# 02 — System Architecture, Lesson Sync & Account Recovery
 
 ## 1. Runtime & Build Strategy
 
-Because the app includes **on-device Stockfish**, **bundled neural TTS (`sherpa-onnx` / ONNX Runtime)**, and **bundled human-chess-policy ONNX weights**, it targets an **Expo Dev Build (`expo-dev-client`)**:
-- **Rapid UI Iteration**: Core React Native screens, `chess.js` rules, SQLite, and bundled `.opus` reaction clips run cleanly during UI prototyping.
-- **Full Native Capabilities (Dev Build / Release APK)**: Enables native C++ JSI Stockfish, native ONNX neural TTS, and hardware-accelerated animations via EAS Build or local `npx expo prebuild`.
-
-### Core Packages
-- **Framework**: `expo`, `expo-router`, `react-native`, `typescript`
-- **Icons & Graphics**: `lucide-react-native`, `react-native-svg`
-- **Animation & Gestures**: `react-native-reanimated`, `react-native-gesture-handler`
-- **Persistence & Filesystem**: `expo-sqlite`, `expo-file-system`, `expo-secure-store`
-- **Audio & Haptics**: `expo-audio` (or `expo-av`), `expo-haptics`
-- **Chess Rules**: `chess.js`
-- **Sync / Realtime**: `fetch` batch sync + optional `socket.io-client` (matching `sigma-backend`)
-- **Native AI Bridges (Dev Build)**: `sherpa-onnx` / `onnxruntime-react-native`, native Stockfish module (with `react-native-webview` WASM fallback for Web/Expo Go)
+- **Client**: Expo SDK 57 (`expo-router`, `expo-dev-client`, React 19, React Native 0.86, TypeScript `strict: true`).
+- **Backend**: **Separate dedicated backend** (`rashanalyzer-backend/`, detailed in [06-BACKEND-AND-FOOTBALL.md](./06-BACKEND-AND-FOOTBALL.md)) — decoupled from `sigma-backend` so Learn, Lesson Packs, Chess Review/Clones, Google Auth Backup, and Football Live Streaming can scale independently.
+- **Prototype vs. Native Phases**:
+  - `v1.1`–`v1.3`: Pure JS/TS + SQLite + `chess.js` + SVG blocks run in Expo Go, Dev Build, and Web.
+  - `v1.4`–`v2.0`: Expo Dev Build (`eas build`) unlocks native Stockfish JSI, bundled `sherpa-onnx` Piper neural TTS, `human-policy.onnx`, and WebRTC/HLS live match video.
 
 ---
 
@@ -22,128 +14,88 @@ Because the app includes **on-device Stockfish**, **bundled neural TTS (`sherpa-
 
 ```text
 RashAnalyzerLearn/
-├── app.json
-├── metro.config.js                   # Configured for custom assets if needed
-├── plugins/
-│   └── withBundledAiAssets.js        # Expo config plugin copying assets/ai/ models into native bundle
-├── docs/                             # Planning & architecture markdown files
+├── .github/copilot-instructions.md   # Shared rules for Copilot & Antigravity
+├── app.json / eas.json / metro.config.js
+├── plugins/withBundledAiAssets.js    # Bundles assets/ai/ natively (v1.4+)
+├── docs/                             # Engineering specs (00–06)
 ├── assets/
-│   ├── brand/                        # Green-polygon RashAnalyzer logo, app icon, splash
-│   ├── figma/                        # Exported Figma artwork (illustrations, badges, chests, pieces)
-│   └── ai/                           # Bundled offline AI models & static knowledge packs
-│       ├── tts/
-│       │   ├── piper-coach.onnx      # Bundled neural voice weights (~20-45 MB)
-│       │   ├── piper-coach.onnx.json # Phoneme/config metadata
-│       │   ├── espeak-ng-data/       # Phonemizer dictionary data
-│       │   └── clips/                # Pre-rendered .opus/.m4a reaction & SFX stingers (~3 MB)
-│       ├── chess/
-│       │   ├── eco-openings.json     # Offline opening book for Book move classification
-│       │   ├── human-policy.onnx     # Prebuilt Maia-style human move prediction network
-│       │   └── nnue/                 # Stockfish NNUE evaluation file
-│       ├── bots/
-│       │   ├── lab-presets.json      # Tiered preset lab bots
-│       │   └── prebuilt-clones/      # Pre-baked member clone profiles shipped in APK
-│       └── coach/
-│           ├── chess-motifs.json     # Natural phrasing pools per chess motif
-│           └── subject-hints.json    # Spoken & written coaching hints for departments
+│   ├── brand/                        # Green-polygon RashAnalyzer logo & icons
+│   ├── figma/                        # Custom Figma backup/ref exports
+│   └── ai/                           # Bundled offline TTS, Stockfish NNUE, human-policy, motifs
 └── src/
-    ├── app/                          # Expo Router routes & tabs
-    │   ├── _layout.tsx
+    ├── app/                          # Expo Router screens & tabs
+    │   ├── _layout.tsx               # Font loader (Lexend Deca, Inter, Space Grotesk, JetBrains Mono)
+    │   ├── onboarding.tsx            # Local-first Name + optional profile setup (no forced Google)
     │   ├── (tabs)/
-    │   │   ├── index.tsx             # Learn (Winding Path)
-    │   │   ├── practice.tsx          # Practice & Mistake Bank
+    │   │   ├── _layout.tsx           # Learn | Practice | Chess | Football (v1.7) | Leagues | Profile
+    │   │   ├── index.tsx             # Learn Path + Pack Sync indicator
+    │   │   ├── practice.tsx          # Mistake Bank + Spaced Repetition
     │   │   ├── arena.tsx             # Chess Arena & Game Review
-    │   │   ├── leagues.tsx           # Quests & Leaderboard
-    │   │   └── profile.tsx           # Profile, Sync, Lab Hub & Settings
-    │   ├── lesson/[lessonId].tsx     # Full-screen distraction-free Lesson Player
-    │   ├── chess/play/[gameId].tsx   # Live Chess Match screen
-    │   ├── chess/review/[gameId].tsx # Chess.com-style Game Review screen
-    │   └── settings/audio.tsx        # Dedicated Voice, SFX, Coach & Haptics settings
+    │   │   ├── football.tsx          # Football Tournaments & Live Watch (v1.7/v2.0)
+    │   │   ├── leagues.tsx           # Quests & RashAnalyzer Leaderboard
+    │   │   └── profile.tsx           # Profile, Account/Google Backup, Offline Pack Manager, Lab Hub
+    │   ├── lesson/[lessonId].tsx     # Block + Shared Vars Lesson Player (with auto-resume draft)
+    │   ├── chess/play/[gameId].tsx   # Live Chess Match
+    │   ├── chess/review/[gameId].tsx # Game Review + Retry Mistakes
+    │   └── settings/audio.tsx        # Explicit Audio, Voice, Speed & Accessibility Sheet
     ├── components/
-    │   ├── ui/                       # Tactile 3D buttons, HUD pills, cards, modals, sheets
-    │   ├── path/                     # S-curve SVG skill tree, unit banners, chests
-    │   ├── exercises/                # 5 polymorphic question renderers
-    │   └── chess/                    # Interactive board, eval bar, move list, coach card
-    ├── ai/                           # Decoupled AI & Neural Engine layer
-    │   ├── index.ts                  # RashAI coordinator & lazy background warm-up
-    │   ├── tts/
-    │   │   ├── voiceEngine.ts
-    │   │   ├── nativeNeuralTts.ts
-    │   │   └── clipPlayer.ts
-    │   ├── chess/
-    │   │   ├── stockfishBridge.ts
-    │   │   ├── botEngine.ts
-    │   │   ├── gameReview.ts
-    │   │   ├── analysisConfig.ts
-    │   │   ├── motifDetector.ts
-    │   │   ├── cloneBuilder.ts
-    │   │   └── cloneBotEngine.ts
-    │   ├── coach/
-    │   │   ├── coachBrain.ts
-    │   │   └── mistakeToPuzzle.ts
-    │   └── adaptive/
-    │       └── spacedRepetition.ts
-    ├── curriculum/                   # Versioned offline lesson packs for 12 departments + Chess
-    ├── db/                           # SQLite schema, migrations, queries, sync_outbox worker
-    ├── state/                        # Reactive client stores (HUD, audio prefs, active session)
-    └── theme/                        # Design tokens, colors, typography, spacing
+    │   ├── ui/                       # AppText, TactileButton, FigmaAsset, AudioControlSheet
+    │   ├── blocks/                   # Reusable Lesson Blocks + PageVarsProvider
+    │   └── chess/                    # Interactive ChessBoard, EvalBar, EvalGraph
+    ├── curriculum/
+    │   ├── blocks.ts                 # Block union types + Vars interpolation/evaluator
+    │   ├── types.ts                  # Course, Unit, Lesson, LessonPage, PackManifest
+    │   ├── packManager.ts            # Bundled + SQLite OTA Lesson Pack loader
+    │   └── courses.ts                # Bundled starter packs (12 departments + Chess)
+    ├── ai/                           # VoiceEngine, CoachBrain, Stockfish, GameReview, CloneBots
+    ├── db/                           # SQLite schema, migrations, syncClient, backupExport
+    ├── state/                        # AppStateContext + preferences + active session
+    └── theme/                        # Tokens, FontFamilies, ThemeProvider
 ```
 
 ---
 
-## 3. Bundling Large AI Models Safely in Expo
+## 3. Local SQLite Schema (Offline Source of Truth)
 
-Metro bundler should **not** inline 30–60 MB `.onnx` files into JavaScript bundles. Instead:
-1. Keep `.onnx`, `espeak-ng-data/`, and `.nnue` weights inside `assets/ai/`.
-2. Use a small **Expo Config Plugin (`plugins/withBundledAiAssets.js`)** during prebuild/EAS build to copy `assets/ai/` directly into:
-   - **Android**: `android/app/src/main/assets/ai/`
-   - **iOS**: Xcode Bundle Resources (`ai/`)
-3. On first app boot, a background initializer copies only the files required as raw filesystem paths by C++ (`piper-coach.onnx`, `espeak-ng-data/`) into `FileSystem.documentDirectory/ai/` once (recording a `model_version` flag in SQLite so subsequent boots are instant).
-4. **Lazy Initialization**: The home tab renders immediately; `RashAI.warmUp()` loads ONNX/Stockfish asynchronously so startup never stutters.
+All reads and writes hit `expo-sqlite` (WAL mode) first:
 
----
+### Identity, Preferences & Sync
+- `user_profile`: `id`, `local_uuid`, `cloud_user_id`, `google_sub`, `username`, `display_name`, `lab_tier` (`main` | `junior`), `avatar_color`, `xp_total`, `gems`, `hearts`, `hearts_updated_at`, `active_course_id`, `elo_rating`, `onboarding_done`, `sync_cursor`
+- `user_preferences`: `id`, `voice_enabled`, `sfx_enabled`, `haptics_enabled`, `coach_mode`, `voice_speed`, `simplified_english`, `theme_mode`, `font_scale`
+- `sync_outbox`: `event_id` (UUID), `event_type`, `payload_json`, `created_at`, `attempts`, `last_error`, `status` (`pending` | `in_flight` | `acked`)
 
-## 4. Local SQLite Schema (Offline Source of Truth)
-
-All gameplay, learning, chess games, and voice/UI preferences read and write locally via `expo-sqlite` (WAL mode enabled):
-
-### Learning & Gamification Tables
-- `user_profile`: `id`, `username`, `display_name`, `lab_tier` (`main` | `junior`), `xp_total`, `gems`, `hearts`, `hearts_updated_at`, `active_course_id`, `elo_rating`, `sync_cursor`
+### OTA Lesson Packs & Learning Progress
+- `lesson_packs`: `pack_id` (e.g. `hyper_math_core`), `course_id`, `version`, `checksum`, `size_bytes`, `payload_json`, `source` (`bundled` | `ota`), `updated_at`
 - `course_progress`: `course_id`, `current_unit_id`, `xp_in_course`, `unlocked_at`
 - `lesson_mastery`: `lesson_id`, `course_id`, `completions`, `best_accuracy`, `crown_level`, `next_review_at`, `ease_factor`, `last_practiced_at`
+- `lesson_drafts`: `lesson_id` (PK), `page_index`, `vars_json`, `combo`, `updated_at` *(auto-resume mid-lesson!)*
 - `mistake_bank`: `id`, `source_type` (`lesson` | `chess_review`), `course_id`, `exercise_json`, `wrong_count`, `resolved`, `created_at`
 - `daily_activity`: `local_date` (`YYYY-MM-DD`), `xp_earned`, `lessons_completed`, `games_played`, `freeze_used`
-- `user_preferences`: `voice_enabled`, `sfx_enabled`, `haptics_enabled`, `coach_mode` (`voice_and_text` | `text_only` | `off`), `voice_speed`, `simplified_english`, `theme_mode`
 
-### Chess, Game Review & Clone Bot Tables
-- `chess_games`: `id`, `mode` (`bot` | `clone` | `pass_play` | `online`), `opponent_id`, `player_color`, `pgn`, `result`, `termination`, `played_at`, `synced`
-- `game_analyses`: `game_id`, `engine_depth`, `white_accuracy`, `black_accuracy`, `moves_analysis_json`, `eval_series_json`, `created_at`
-- `clone_profiles`: `owner_id`, `display_name`, `is_prebuilt`, `games_analyzed`, `opening_trie_json`, `style_vector_json`, `preference_weights_json`, `updated_at`
-
-### Offline Sync Queue
-- `sync_outbox`: `event_id` (UUID v4), `event_type`, `payload_json`, `created_at`, `attempts`, `last_error`, `status` (`pending` | `in_flight` | `acked`)
+### Chess, Game Review, Clones & Football Cache
+- `chess_games`, `game_analyses`, `clone_profiles` (see [04-AI-CHESS-AND-VOICE.md](./04-AI-CHESS-AND-VOICE.md))
+- `football_tournaments_cache`: `tournament_id`, `payload_json`, `updated_at` *(v1.7 offline viewing + local match drafts)*
 
 ---
 
-## 5. Offline-First Sync Protocol (With `sigma-backend` Compatibility)
+## 4. "Sync to Get Lessons" (OTA Content Pack Sync)
 
-### Write Path (Zero Network Dependency)
-1. User finishes a lesson, solves a chess puzzle, or completes a game.
-2. App commits changes atomically inside a single SQLite transaction:
-   - Updates `lesson_mastery`, `daily_activity`, `user_profile`, `mistake_bank`, or `chess_games`.
-   - Inserts one immutable event row into `sync_outbox` with a unique `event_id`.
-3. UI updates instantaneously.
+Instead of shipping huge app updates every time new chapters of *Hyper-Math* or *Chemistry* are written:
+1. **Bundled Baseline**: The APK ships starter JSON packs inside `src/curriculum/` so first launch offline has immediate content.
+2. **Manifest Check (Silent on App Open / Foreground / Pull-to-Refresh)**:
+   - Client calls `GET /api/learn/packs/manifest` → receives `[{ packId, courseId, version, checksum, sizeBytes }]`.
+   - Compares against local `lesson_packs` table; **only downloads changed or new packs** (`GET /api/learn/packs/:packId`).
+   - Validates JSON schema before committing into SQLite `lesson_packs`. If a download drops mid-way offline, the previous version remains intact!
+3. **Storage Efficiency**: A 10-lesson interactive unit using Blocks + `vars` is typically **15–40 KB** of JSON—hundreds of lessons download in under 1 second on slow mobile data.
 
-### Sync Path (Automatic on Reconnect + Manual "Sync Now" Button)
-1. `POST /api/learn/sync/push` sends up to 50 `pending` events in chronological order.
-2. Server deduplicates by `event_id` (idempotent retries never double-award XP or gems), applies state updates, and returns `{ ackedIds, serverSnapshot }`.
-3. `GET /api/learn/sync/pull?since=<sync_cursor>` pulls updated RashAnalyzer leaderboard rankings, shared member `clone_profiles` (`~10-50 KB` each), any new curriculum pack versions, and online chess turn updates.
+---
 
-### Conflict Resolution Rules
-- **Lesson Completions & XP**: Additive & idempotent by `event_id`—offline XP is never overwritten by older server state.
-- **Streaks**: Derived on both client and server from merged `daily_activity` date sets (`YYYY-MM-DD`), preventing timezone or offline-gap bugs.
-- **Clone Profiles**: Versioned by `games_analyzed` count + `updated_at` timestamp (latest merged profile wins).
-- **Preferences**: Local device settings (`voice_enabled`, `sfx_enabled`, etc.) stay local-first unless user enables profile sync.
+## 5. Account Linking & Cloud Recovery Flow
 
-### Relationship to `sigma-backend`
-We can either add a clean `/api/learn/*` route module directly inside `sigma-backend` (reusing its existing Express + SQLite + Socket.io auth/users infrastructure) or run a lightweight companion service sharing the same user IDs. Keeping the client sync layer behind `src/db/syncClient.ts` makes either option seamless.
+1. **Pure Local Start**: User has `local_uuid` + `onboarding_done = 1` with `cloud_user_id = NULL`, `google_sub = NULL`.
+2. **Optional Link Later**:
+   - User taps **"Link Google Account for Backup"** (or creates a username/password).
+   - Client sends `{ localUuid, idToken, profileSnapshot, pendingEvents }` to `POST /api/auth/link-google`.
+   - **Case A (New Cloud User)**: Creates cloud account, links `google_sub`, stores full snapshot.
+   - **Case B (Existing Cloud User — Phone Recovery!)**: Merges cloud + local state safely (`MAX(xp)` or deduplicated `event_id` union, union of `lesson_mastery`, union of `daily_activity`, union of `chess_games`), then writes back the unified ledger to SQLite!
+3. **Offline `.rashbackup` Fallback**: Users can also export/import a signed JSON snapshot manually in Profile without touching any server.

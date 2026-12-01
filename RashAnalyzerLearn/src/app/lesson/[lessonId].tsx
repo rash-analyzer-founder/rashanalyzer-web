@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -22,14 +22,27 @@ import {
   ExerciseRenderer,
   type ExerciseSubmission,
 } from '@/components/exercises/ExerciseRenderer';
+import { BlockPageRenderer } from '@/components/blocks/BlockPageRenderer';
 import { AppText } from '@/components/ui/AppText';
 import { AudioControlSheet } from '@/components/ui/AudioControlSheet';
 import { FigmaAsset } from '@/components/ui/FigmaAsset';
 import { TactileButton } from '@/components/ui/TactileButton';
+import { getDatabase } from '@/db/schema';
+import type { PageVars } from '@/curriculum/blocks';
 import { findLessonById } from '@/curriculum/courses';
 import { useAppState } from '@/state/AppStateContext';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { Radii, Spacing } from '@/theme/tokens';
+
+function isPageVars(value: unknown): value is PageVars {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  return Object.values(value).every(
+    (entry) =>
+      typeof entry === 'string' ||
+      typeof entry === 'boolean' ||
+      (typeof entry === 'number' && Number.isFinite(entry))
+  );
+}
 
 export default function LessonPlayerScreen() {
   const { lessonId } = useLocalSearchParams<{ lessonId: string }>();
@@ -44,9 +57,13 @@ export default function LessonPlayerScreen() {
   } = useAppState();
 
   const found = useMemo(() => findLessonById(lessonId ?? ''), [lessonId]);
+  const pages = useMemo(() => found?.lesson.pages ?? [], [found]);
   const [stepIndex, setStepIndex] = useState(0);
   const [combo, setCombo] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
+  const [pageVars, setPageVars] = useState<PageVars>(() => ({ ...(pages[0]?.vars ?? {}) }));
+  const [draftLoaded, setDraftLoaded] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
   const [showHint, setShowHint] = useState(false);
   const [audioSheetOpen, setAudioSheetOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -54,6 +71,100 @@ export default function LessonPlayerScreen() {
     message: string;
   } | null>(null);
   const [finished, setFinished] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDraftLoaded(false);
+    setDraftError(null);
+    setStepIndex(0);
+    setPageVars({ ...(pages[0]?.vars ?? {}) });
+    setCombo(0);
+    setCorrectCount(0);
+
+    if (!found || pages.length === 0) {
+      setDraftLoaded(true);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const loadDraft = async () => {
+      try {
+        const db = await getDatabase();
+        const draft = await db.getFirstAsync<{
+          page_index: number;
+          vars_json: string;
+          combo: number;
+        }>(
+          `SELECT page_index, vars_json, combo FROM lesson_drafts WHERE lesson_id = ?`,
+          [found.lesson.id]
+        );
+        if (cancelled) return;
+
+        if (draft) {
+          const parsedVars: unknown = JSON.parse(draft.vars_json);
+          if (
+            !Number.isInteger(draft.page_index) ||
+            draft.page_index < 0 ||
+            draft.page_index >= pages.length ||
+            !Number.isInteger(draft.combo) ||
+            !isPageVars(parsedVars)
+          ) {
+            throw new Error('The saved lesson draft contains invalid progress data.');
+          }
+          setStepIndex(draft.page_index);
+          setPageVars(parsedVars);
+          setCombo(draft.combo);
+        }
+        setDraftLoaded(true);
+      } catch (error) {
+        if (!cancelled) {
+          setDraftError(error instanceof Error ? error.message : 'Unable to load lesson progress.');
+        }
+      }
+    };
+
+    void loadDraft();
+    return () => {
+      cancelled = true;
+    };
+  }, [found, pages]);
+
+  useEffect(() => {
+    if (!draftLoaded || draftError || !found || pages.length === 0) return;
+
+    let cancelled = false;
+    const saveDraft = async () => {
+      try {
+        const db = await getDatabase();
+        await db.runAsync(
+          `INSERT INTO lesson_drafts (lesson_id, page_index, vars_json, combo, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(lesson_id) DO UPDATE SET
+             page_index = excluded.page_index,
+             vars_json = excluded.vars_json,
+             combo = excluded.combo,
+             updated_at = excluded.updated_at`,
+          [
+            found.lesson.id,
+            stepIndex,
+            JSON.stringify(pageVars),
+            combo,
+            new Date().toISOString(),
+          ]
+        );
+      } catch (error) {
+        if (!cancelled) {
+          setDraftError(error instanceof Error ? error.message : 'Unable to save lesson progress.');
+        }
+      }
+    };
+
+    void saveDraft();
+    return () => {
+      cancelled = true;
+    };
+  }, [combo, draftError, draftLoaded, found, pageVars, pages.length, stepIndex]);
 
   if (!found) {
     return (
@@ -65,13 +176,29 @@ export default function LessonPlayerScreen() {
   }
 
   const { course, lesson } = found;
-  const exercise = lesson.exercises[stepIndex];
+  const isPageLesson = pages.length > 0;
+  const totalSteps = isPageLesson ? pages.length : lesson.exercises.length;
+  const page = isPageLesson ? pages[stepIndex] : undefined;
+  const exercise = isPageLesson ? undefined : lesson.exercises[stepIndex];
+  const scoredPageCount = pages.filter((lessonPage) =>
+    lessonPage.blocks.some(
+      (block) =>
+        block.type === 'var_assertion' ||
+        block.type === 'mcq' ||
+        (block.type === 'chess_board' && block.mode === 'puzzle')
+    )
+  ).length;
+  const accuracy = isPageLesson
+    ? scoredPageCount === 0
+      ? 1
+      : correctCount / scoredPageCount
+    : correctCount / Math.max(1, totalSteps);
   const progressPct = Math.round(
-    ((stepIndex + (feedback?.correct ? 1 : 0)) / Math.max(1, lesson.exercises.length)) * 100
+    ((stepIndex + (feedback?.correct ? 1 : 0)) / Math.max(1, totalSteps)) * 100
   );
 
   const handleSubmitAnswer = async (submission: ExerciseSubmission) => {
-    if (feedback) return;
+    if (feedback || !exercise) return;
 
     if (submission.correct) {
       const nextCombo = combo + 1;
@@ -107,24 +234,56 @@ export default function LessonPlayerScreen() {
     setFeedback(null);
     setShowHint(false);
 
-    if (stepIndex + 1 < lesson.exercises.length) {
+    if (stepIndex + 1 < totalSteps) {
+      if (isPageLesson) setPageVars({ ...pages[stepIndex + 1].vars });
       setStepIndex((i) => i + 1);
       return;
     }
 
-    const accuracy = correctCount / Math.max(1, lesson.exercises.length);
     await recordLessonCompletion({
       lessonId: lesson.id,
       courseId: course.id,
       xpEarned: lesson.xpReward,
       accuracy,
     });
+    const db = await getDatabase();
+    await db.runAsync(`DELETE FROM lesson_drafts WHERE lesson_id = ?`, [lesson.id]);
     await playReactionClip('lesson_complete', preferences.sfxEnabled);
     setFinished(true);
   };
 
+  const handlePageResult = (correct: boolean, message: string) => {
+    if (feedback) return;
+    setFeedback({ correct, message });
+    if (correct) {
+      setCorrectCount((count) => count + 1);
+    } else {
+      setCombo(0);
+    }
+  };
+
+  if (isPageLesson && !draftLoaded && !draftError) {
+    return (
+      <SafeAreaView style={[styles.safe, styles.center, { backgroundColor: colors.bgCanvas }]}>
+        <AppText variant="body">Resuming lesson...</AppText>
+      </SafeAreaView>
+    );
+  }
+
+  if (draftError) {
+    return (
+      <SafeAreaView style={[styles.safe, styles.center, { backgroundColor: colors.bgCanvas }]}>
+        <AppText variant="subtitle">Unable to resume this lesson</AppText>
+        <AppText variant="body" muted style={{ textAlign: 'center' }}>
+          {draftError}
+        </AppText>
+        <TactileButton label="Go Back" onPress={() => router.back()} />
+      </SafeAreaView>
+    );
+  }
+
   if (finished) {
-    const pct = Math.round((correctCount / Math.max(1, lesson.exercises.length)) * 100);
+    const pct = Math.round(accuracy * 100);
     return (
       <SafeAreaView style={[styles.safe, styles.completeWrap, { backgroundColor: colors.bgCanvas }]}>
         <FigmaAsset name="trophy_unit" size={88} />
@@ -239,18 +398,50 @@ export default function LessonPlayerScreen() {
           ) : null}
         </View>
 
-        <ExerciseRenderer
-          key={exercise.id}
-          exercise={exercise}
-          simplifiedEnglish={preferences.simplifiedEnglish}
-          showHintArrow={showHint}
-          disabled={feedback !== null}
-          onSubmitAnswer={(res) => void handleSubmitAnswer(res)}
-        />
+        {page ? (
+          <>
+            {page.title ? <AppText variant="subtitle">{page.title}</AppText> : null}
+            <BlockPageRenderer
+              key={`${lesson.id}-${stepIndex}`}
+              page={page}
+              initialVars={pageVars}
+              onVarsChange={setPageVars}
+              onPageResult={handlePageResult}
+            />
+            {(!page.blocks.some(
+              (block) =>
+                block.type === 'var_assertion' ||
+                block.type === 'mcq' ||
+                (block.type === 'chess_board' && block.mode === 'puzzle')
+            ) ||
+              feedback !== null) &&
+            (!feedback || preferences.coachMode === 'off') ? (
+              <TactileButton
+                label={stepIndex + 1 < totalSteps ? 'Continue' : 'Finish Lesson'}
+                onPress={() => void handleContinue()}
+                hapticsEnabled={preferences.hapticsEnabled}
+              />
+            ) : null}
+          </>
+        ) : exercise ? (
+          <ExerciseRenderer
+            key={exercise.id}
+            exercise={exercise}
+            simplifiedEnglish={preferences.simplifiedEnglish}
+            showHintArrow={showHint}
+            disabled={feedback !== null}
+            onSubmitAnswer={(res) => void handleSubmitAnswer(res)}
+          />
+        ) : (
+          <AppText variant="body" muted>
+            This lesson has no activities yet.
+          </AppText>
+        )}
 
-        {exercise.hint && !feedback ? (
+        {exercise?.hint && !feedback ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={showHint ? 'Hide hint' : 'Show hint'}
             onPress={() => setShowHint((v) => !v)}
             style={[
               styles.hintBtn,
@@ -338,8 +529,8 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm,
   },
   iconBtn: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     borderRadius: Radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
@@ -361,6 +552,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+    minHeight: 44,
     borderWidth: 2,
     borderRadius: Radii.md,
     padding: Spacing.md,

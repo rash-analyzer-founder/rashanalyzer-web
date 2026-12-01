@@ -1,125 +1,151 @@
-# 05 — Curriculum Schema, 12-Department Map & Execution Checklist
+# 05 — Block + Shared `vars` Curriculum Engine & Execution Checklist
 
-## 1. Polymorphic Lesson & Exercise Schema
+## 1. Why a Block + Shared `vars` Architecture?
 
-Every department—whether *Hyper-Math*, Computer Science, Physics, Linguistics, or Chess—compiles into one unified TypeScript/JSON schema (`src/curriculum/types.ts`):
+RashAnalyzer's curriculum spans **12 departments + Chess** and will grow continuously. Creating custom screens, bespoke React components, or heavy PNG diagrams per lesson does not scale.
 
-```ts
-export type ExerciseType =
-  | 'multiple_choice'
-  | 'tap_to_match'
-  | 'fill_blank'
-  | 'formula_code_builder'
-  | 'chess_move';
+Instead:
+- Every **Lesson** contains **Pages (`LessonPage[]`)**.
+- Every **Page** declares:
+  1. `vars`: Initial key-value state for that page (`Record<string, number | string | boolean>`).
+  2. `blocks`: An ordered stack of **reusable premade Blocks** that read and update `vars`.
+- **Zero static images required** for most math, physics, CS, and chess lessons—graphs, triangles, equations, step traces, and chessboards render procedurally from JSON!
 
-export interface BaseExercise {
-  id: string;
-  type: ExerciseType;
-  prompt: string;
-  simplePrompt?: string;       // Optional simplified-English phrasing
-  hint?: string;
-  explanation: string;         // Shown + spoken by Coach on Check
-  errorTagMap?: Record<string, string>; // Maps specific wrong picks to Coach tags
-  difficulty: 1 | 2 | 3;
+---
+
+## 2. Core Premade Block Catalog (`src/curriculum/blocks.ts`)
+
+| Block `type` | Interactive / Reads `vars` | Mutates `vars` | Description & Key Props |
+|---|---|---|---|
+| `coach` | Yes (`{{var}}` text) | No | Mascot/Coach card with `mood`, `text`, **`voice: boolean`**, `autoSpeak?: boolean`. Silent when `voice: false`, with an explicit `Volume2` button if user wants to hear it. |
+| `text` | Yes (`{{var}}`) | No | Rich explanation/callout (`tone: 'neutral' \| 'tip' \| 'warning'`). |
+| `equation` | Yes (`{{var}}`) | No | Clean highlighted formula/math card (`expr`, `caption?`). |
+| `graph` | Yes (`fn` uses `vars`) | Optional tap | Procedural SVG 2D coordinate plane plotting functions (`m * x + b`, `a * x^2 + b * x + c`), points, or vectors live as sliders move. |
+| `geometry_canvas` | Yes | No | Procedural SVG diagrams (triangles, angles, ray optics, basic circuit loops) driven by `vars`. |
+| `sliders` | Yes | **Yes** | Bound sliders, steppers, or boolean toggles (`controls: [{ var, label, min, max, step }]`). |
+| `chess_board` | Yes (`fen` or `pgn` + `stepVar`) | **Yes** | Interactive OR step-controlled 8×8 board (`mode: 'demo' \| 'puzzle'`, `stepVar`, `highlights`, `arrows`, `acceptedMovesUci`). |
+| `code_trace` | Yes (`stepVar`) | **Yes** | Displays code (`JetBrains Mono`) with active line highlight + live variable table. |
+| `mcq` | Yes (`{{var}}`) | Optional | Multiple choice question block. |
+| `match` | No | No | Two-column tap-to-match pairs. |
+| `fill_blank` | No | No | Sentence segments + tappable word bank. |
+| `order_builder` | No | No | Tap/reorder algebraic steps or code lines. |
+| `var_assertion` | Yes (validates `vars`) | No | Check button validating live `vars` against a condition (e.g., `"Set slider m so the line passes through (2, 7)"`, expression `m * 2 + b === 7`!). |
+| `custom` | Optional | Optional | Escape hatch (`componentKey`, `props`) for rare specialized labs. |
+
+---
+
+## 3. Concrete Lesson Page Examples (Zero Custom Code or Images!)
+
+### Example A — *Hyper-Math*: Interactive Slope Explorer (Shared `vars` + Silent Coach)
+```json
+{
+  "id": "hm_slope_p1",
+  "vars": { "m": 1, "b": 0 },
+  "blocks": [
+    {
+      "id": "b1",
+      "type": "coach",
+      "mood": "thinking",
+      "voice": false,
+      "text": "Slide m to tilt the line. Currently every 1 step right moves y by {{m}}."
+    },
+    { "id": "b2", "type": "equation", "expr": "y = {{m}}x + {{b}}" },
+    { "id": "b3", "type": "graph", "fn": "m * x + b", "xRange": [-6, 6], "yRange": [-6, 6], "targetPoint": [2, 6] },
+    {
+      "id": "b4",
+      "type": "sliders",
+      "controls": [
+        { "var": "m", "label": "Slope (m)", "min": -3, "max": 4, "step": 1 },
+        { "var": "b", "label": "Intercept (b)", "min": -4, "max": 4, "step": 1 }
+      ]
+    },
+    {
+      "id": "b5",
+      "type": "var_assertion",
+      "prompt": "Adjust m and b so the line passes through (2, 6) with slope 2.",
+      "rule": { "equals": { "m": 2, "b": 2 } },
+      "explanation": "When m = 2 and b = 2, y = 2(2) + 2 = 6!"
+    }
+  ]
 }
 ```
 
-### The 5 Exercise Renderers
-
-1. **`multiple_choice`**
-   - `options`: `{ id, label, sublabel?, isCode?, isMath? }[]`
-   - `correctOptionId`: `string`
-2. **`tap_to_match`**
-   - `pairs`: `{ id, left, right }[]` (e.g., formula ↔ name, Python operator ↔ output, chess piece ↔ value)
-   - Shuffles both columns; tapping matching pairs flashes Polygon Green and disables them.
-3. **`fill_blank`**
-   - `segments`: Array of static text + `{ blankId }` placeholders
-   - `wordBank`: Distractor + correct token chips tapped into blanks in order.
-4. **`formula_code_builder`**
-   - `tokens`: Ordered solution tokens (`string[]`) + optional distractors
-   - Used for rearranging algebraic steps, Python/JS code lines, or physics equations.
-5. **`chess_move`**
-   - `fen`: Starting board FEN
-   - `orientation`: `'white' | 'black'`
-   - `acceptedLines`: `string[][]` (UCI/SAN move sequences, supporting multi-move puzzles!)
-   - `hintArrow?`: `{ from, to }` shown if user taps the explicit `Lightbulb` Hint button.
-
----
-
-## 2. Course & 12-Department Curriculum Map
-
-All 12 RashAnalyzer departments (plus Chess) are registered from Day 1 in `src/curriculum/courses.ts`:
-
-### Launch-Ready Flagship Tracks (Phase 1–2)
-1. **Math (*Hyper-Math*)**
-   - Unit 1: Number Systems, Signs & Order of Operations
-   - Unit 2: Fractions, Ratios & Percentages
-   - Unit 3: Algebra Foundations & Linear Equations
-   - Unit 4: Geometry, Angles & Right-Triangle Trig
-   - Unit 5: Exponents, Logarithms & Intro Calculus
-2. **Computer Science (CSD)**
-   - Unit 1: Binary, Logic Gates & Bits
-   - Unit 2: Variables, Loops & Conditionals
-   - Unit 3: Functions, Arrays & Debugging
-   - Unit 4: Algorithms, Complexity & Data Structures
-3. **Physics**
-   - Unit 1: SI Units, Vectors & Kinematics
-   - Unit 2: Newton's Laws, Forces & Energy
-   - Unit 3: Waves, Sound & Optics *(connects to Laslink concepts)*
-   - Unit 4: Electricity, Circuits & Magnetism *(connects to Robosa 1B)*
-4. **Chess** *(Integrated with Arena & Game Review)*
-   - Unit 1: Piece Movement, Captures & Special Rules (Castling, *En Passant*, Promotion)
-   - Unit 2: Checkmate Patterns & Mate-in-1
-   - Unit 3: Core Tactics (Forks, Pins, Skewers, Discovered Attacks)
-   - Unit 4: Opening Principles & Endgame Essentials
-
-### Starter Skeleton Tracks (Expandable via JSON/TS Packs)
-5. **Data** — Mean/median/mode, distributions, reading charts, data cleaning.
-6. **Chemistry** — Atoms, periodic table, chemical bonds, balancing equations.
-7. **Biochemistry** — Biomolecules, enzymes, ATP & metabolism.
-8. **Biology & Neuroscience** — Cell organelles, DNA/genetics, neurons & synapses.
-9. **Linguistics & Grammar** — Parts of speech, tense agreement, scientific English clarity.
-10. **Art** — Color theory, perspective, composition, proportion.
-11. **Media** — Storytelling, audio/video basics, visual communication.
-12. **History** — Scientific revolutions, computing milestones, world history timelines.
-13. **Geography & Geology** — Earth layers, plate tectonics, climate & coordinate mapping.
+### Example B — *Chess*: Double Bishop Checkmate (1 Page = Interactive Demo + Voice Coach!)
+```json
+{
+  "id": "ch_double_bishop_p1",
+  "vars": { "step": 0 },
+  "blocks": [
+    {
+      "id": "c1",
+      "type": "coach",
+      "mood": "happy",
+      "voice": true,
+      "text": "Two bishops slice diagonal corridors together to drive the lone king to the corner!"
+    },
+    {
+      "id": "c2",
+      "type": "chess_board",
+      "mode": "demo",
+      "stepVar": "step",
+      "fens": [
+        "7k/8/5K2/8/3BB3/8/8/8 w - - 0 1",
+        "7k/8/5K2/4B3/4B3/8/8/8 b - - 1 1"
+      ],
+      "arrows": [{ "from": "d4", "to": "e5" }]
+    },
+    {
+      "id": "c3",
+      "type": "sliders",
+      "controls": [{ "var": "step", "label": "Move Step", "min": 0, "max": 1, "step": 1 }]
+    }
+  ]
+}
+```
 
 ---
 
-## 3. Step-by-Step Build Checklist
+## 4. 12-Department + Chess Syllabus
 
-### Milestone 1 — Project Scaffold & Design System
-- [ ] Initialize `RashAnalyzerLearn/` with Expo (TypeScript, Expo Router, `expo-dev-client`).
-- [ ] Install `lucide-react-native`, `react-native-svg`, `react-native-reanimated`, `react-native-gesture-handler`, `expo-sqlite`, `expo-haptics`, `expo-audio`, `chess.js`.
-- [ ] Create `src/theme/tokens.ts` (green-polygon palette, light/dark modes, Chess badge colors).
-- [ ] Build core UI kit in `src/components/ui/`: `TactileButton`, `HudPill`, `ProgressBar`, `BottomSheet`, `FigmaAsset` (placeholder-safe wrapper), and explicit `AudioControlSheet` (no hidden gesture muting!).
+1. **Math (*Hyper-Math*)** *(Flagship)* — Signs/PEMDAS, Linear Equations & Graphs, Geometry/Trig, Exponents & Calculus.
+2. **Computer Science (CSD)** *(Flagship)* — Binary & Logic, Loops & Trace Tables, Functions & Arrays, Algorithms.
+3. **Physics** *(Flagship)* — Kinematics, Forces & Energy, Waves & Optics (*Laslink* prep), Circuits (*Robosa* prep).
+4. **Chess** *(Flagship)* — Piece Rules, Mates (Back Rank, Double Bishop, Rook+King), Tactics, Openings & Endgames.
+5–13. **Data**, **Chemistry**, **Biochemistry**, **Biology & Neuroscience**, **Linguistics & Grammar**, **Art**, **Media**, **History**, **Geography & Geology** — Registered in Pack Manifest and expandable via OTA JSON packs without app updates.
 
-### Milestone 2 — Offline Database & Core Duolingo Loop
-- [ ] Create `src/db/schema.ts` & migrations for SQLite (`user_profile`, `lesson_mastery`, `mistake_bank`, `daily_activity`, `user_preferences`, `sync_outbox`).
-- [ ] Implement `src/curriculum/` schema + starter Units 1–2 for *Hyper-Math*, CS, and Physics + skeleton registrations for all 12 departments.
-- [ ] Build `(tabs)/index.tsx` winding S-curve path, unit banners, chests, and course switcher.
-- [ ] Build `lesson/[lessonId].tsx` + 4 non-chess exercise renderers + XP/Combo/Hearts/Streak celebration flow.
-- [ ] Build `(tabs)/practice.tsx` powered by `spacedRepetition.ts` and `mistake_bank`.
+---
 
-### Milestone 3 — Offline Voice Clips, Sync & Leagues
-- [ ] Bundle Tier 1 `.opus`/`.m4a` reaction clips + `clipPlayer.ts` + `coachBrain.ts`.
-- [ ] Wire `sync_outbox` push/pull in `src/db/syncClient.ts` (and matching `/api/learn/*` routes if extending `sigma-backend`).
-- [ ] Build `(tabs)/leagues.tsx` (Daily Quests, RashAnalyzer Member Leaderboard, Streak Freezes, Gem Shop).
-- [ ] Add `simplified_english` hint toggle across lessons.
+## 5. Master Build Checklist (`v1.1` → `v2.0`)
 
-### Milestone 4 — Chess Track, Arena & Game Review
-- [ ] Build interactive `ChessBoard` component (`react-native-gesture-handler` + `reanimated` + `chess.js` + Figma piece slot fallback).
-- [ ] Add `chess_move` exercise renderer + Chess Units 1–4.
-- [ ] Build `(tabs)/arena.tsx` + `chess/play/[gameId].tsx` (Pass-and-Play + Offline Tiered Bots).
-- [ ] Integrate `stockfishBridge.ts` + `analysisConfig.ts` + `gameReview.ts` (`Win%`, `ΔWin%`, Accuracy %, Move Badges, SVG Eval Graph, Motif Detector, "Retry My Mistakes" bridge).
-- [ ] Add Expo Config Plugin (`plugins/withBundledAiAssets.js`) + `nativeNeuralTts.ts` (`sherpa-onnx` Piper bundled voice) + disk audio cache.
+### `v1.1` — Core Foundation
+- [ ] Local-first onboarding screen (`src/app/onboarding.tsx`: Name + optional tier/course/English toggle).
+- [ ] Upgrade Lesson Player to `BlockPageRenderer` + `PageVarsContext` (`coach` with `voice: true/false`, `equation`, `graph`, `sliders`, `var_assertion`, `mcq`, `match`, `fill_blank`, `order_builder`, `chess_board`).
+- [ ] Auto-resume mid-lesson via SQLite `lesson_drafts` + Reset Block button.
+- [ ] Winding S-curve path connectors + unlockable Unit Chests + Practice Hub wired to `mistake_bank`.
+- [ ] Special fonts (`Space Grotesk` + `JetBrains Mono`) added cleanly to `_layout.tsx` & `tokens.ts` alongside `Lexend Deca` & `Inter`.
 
-### Milestone 5 — Member Clone Bots & Online Matches
-- [ ] Bundle `human-policy.onnx` + `assets/ai/bots/prebuilt-clones/`.
-- [ ] Implement `cloneBuilder.ts` (Opening Trie + Style Vector + Preference Weights) & `cloneBotEngine.ts`.
-- [ ] Sync tiny Clone Profiles (`~10–50 KB`) via `sync_outbox` so members can play each other's clones offline.
-- [ ] Add live/turn-based member matches + internal RashAnalyzer Elo.
+### `v1.2` — Separate Backend, Auto Lesson Sync & Backup
+- [ ] Scaffold `rashanalyzer-backend/` (auth, sync push/pull, lesson pack manifest, leaderboards).
+- [ ] Implement `packManager.ts` ("Sync to Get Lessons") downloading changed JSON packs into `lesson_packs`.
+- [ ] Add optional **Cloud Account + Google Link** & local `.rashbackup` export/import.
 
-### Milestone 6 — Role Admission Exams & RashAnalyzer Lab Hub
-- [ ] Build timed, no-hints **Role Admission Exam Mode** mapped to Commander, Worker, Regular Member, Admin, and Demonstrator roles.
-- [ ] Build **Lab Hub** inside `(tabs)/profile.tsx` (or dedicated drawer): Robosa & Laslink project tracker, Scientific Calculator tool, HQ member/role directory, and Figma asset swap verification.
+### `v1.3` — Chess Course, Arena & Online Play
+- [ ] Upgrade `ChessBoard.tsx` (drag-and-drop, promotion picker, Figma SVG pieces, coordinates).
+- [ ] Save finished games in `chess_games`; enable online turn-based/live matches + RashAnalyzer Elo.
+
+### `v1.4` — Stockfish Game Review & Bundled Neural Voice
+- [ ] Native Stockfish JSI bridge + SVG Eval Bar & Eval Graph + `analysisConfig.ts` thresholds.
+- [ ] "Retry My Mistakes" pipeline (`mistakeToPuzzle.ts` → `mistake_bank`).
+- [ ] Bundle `piper-coach.onnx` + `espeak-ng-data/` (`sherpa-onnx`) + `withBundledAiAssets.js`.
+
+### `v1.5` — Clone Bots & Role Admission Exams
+- [ ] Bundle `human-policy.onnx` + prebuilt member clones + live `cloneBuilder.ts` sync.
+- [ ] Timed Role Admission Exams + Special-Font Certificates.
+
+### `v1.7` — Football Tab (Tournaments & Match Tracker)
+- [ ] Port & upgrade tournament/scoreboard data model from `react-nuke-testing-area/`.
+- [ ] Sync existing tournaments, create new Round-Robin/Knockout/Multi-Stage events, log live match events.
+
+### `v2.0` — Live Football Streaming & Full Lab Hub
+- [ ] Online **Live Match Video Streaming & Watch Room** (HLS/WebRTC + live scoreboard overlay + chat).
+- [ ] Full **Lab Hub** (Robosa/Laslink tracker, Scientific Calculator, all 12 department packs).

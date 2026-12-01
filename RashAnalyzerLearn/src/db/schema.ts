@@ -40,6 +40,14 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       last_practiced_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS lesson_drafts (
+      lesson_id TEXT PRIMARY KEY,
+      page_index INTEGER NOT NULL,
+      vars_json TEXT NOT NULL,
+      combo INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS mistake_bank (
       id TEXT PRIMARY KEY,
       source_type TEXT NOT NULL,

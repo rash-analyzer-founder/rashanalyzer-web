@@ -128,6 +128,52 @@ export const COURSES: Course[] = [
               },
             ],
           },
+          {
+            id: 'hm_u2_l2',
+            title: 'Interactive Slope Explorer',
+            xpReward: 20,
+            exercises: [],
+            pages: [
+              {
+                id: 'hm_slope_p1',
+                title: 'Explore slope and intercept',
+                vars: { m: 1, b: 0 },
+                blocks: [
+                  {
+                    id: 'hm_slope_coach',
+                    type: 'coach',
+                    mood: 'thinking',
+                    voice: false,
+                    text: 'Slide m to tilt the line. Every step right changes y by {{m}}.',
+                  },
+                  { id: 'hm_slope_equation', type: 'equation', expr: 'y = {{m}}x + {{b}}' },
+                  {
+                    id: 'hm_slope_graph',
+                    type: 'graph',
+                    fn: 'm * x + b',
+                    xRange: [-6, 6],
+                    yRange: [-6, 6],
+                    targetPoint: [2, 6],
+                  },
+                  {
+                    id: 'hm_slope_sliders',
+                    type: 'sliders',
+                    controls: [
+                      { var: 'm', label: 'Slope (m)', min: -3, max: 4, step: 1 },
+                      { var: 'b', label: 'Intercept (b)', min: -4, max: 4, step: 1 },
+                    ],
+                  },
+                  {
+                    id: 'hm_slope_assertion',
+                    type: 'var_assertion',
+                    prompt: 'Adjust m and b so the line passes through (2, 6) with slope 2.',
+                    equals: { m: 2, b: 2 },
+                    explanation: 'When m = 2 and b = 2, y = 2(2) + 2 = 6!',
+                  },
+                ],
+              },
+            ],
+          },
         ],
       },
     ],
@@ -246,6 +292,44 @@ export const COURSES: Course[] = [
                 orientation: 'white',
                 acceptedMovesUci: ['h5f7'],
                 hintArrow: { from: 'h5', to: 'f7' },
+              },
+            ],
+          },
+          {
+            id: 'ch_u1_l2',
+            title: 'Double Bishop Checkmate',
+            xpReward: 20,
+            exercises: [],
+            pages: [
+              {
+                id: 'ch_double_bishop_p1',
+                title: 'Coordinate two bishops',
+                vars: { step: 0 },
+                blocks: [
+                  {
+                    id: 'ch_double_bishop_coach',
+                    type: 'coach',
+                    mood: 'happy',
+                    voice: true,
+                    text: 'Two bishops slice diagonal corridors together to drive the lone king to the corner!',
+                  },
+                  {
+                    id: 'ch_double_bishop_board',
+                    type: 'chess_board',
+                    mode: 'demo',
+                    stepVar: 'step',
+                    fens: [
+                      '5B1k/5K2/6B1/8/8/8/8/8 w - - 0 1',
+                      '7k/5KB1/6B1/8/8/8/8/8 b - - 1 1',
+                    ],
+                    arrows: [{ from: 'f8', to: 'g7' }],
+                  },
+                  {
+                    id: 'ch_double_bishop_sliders',
+                    type: 'sliders',
+                    controls: [{ var: 'step', label: 'Move Step', min: 0, max: 1, step: 1 }],
+                  },
+                ],
               },
             ],
           },

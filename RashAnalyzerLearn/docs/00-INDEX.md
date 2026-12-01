@@ -1,39 +1,45 @@
-# RashAnalyzer Learn — Master Planning Index
+# RashAnalyzer Learn — Master Engineering Index
 
-> **Status**: Planning & Blueprint Phase (no app code generated yet)  
-> **Target Folder**: `RashAnalyzerLearn/` (sibling to `MyFirstMobileApp/` and `sigma-backend/`)  
-> **Stack**: Expo React Native (TypeScript, Expo Router, Expo Dev Build), `lucide-react-native`, `expo-sqlite`, Reanimated + Gesture Handler, `chess.js`, Stockfish, Bundled Neural TTS (`sherpa-onnx` / Piper), Bundled Human Chess Policy ONNX
+> **Purpose**: Build-ready specification for **RashAnalyzer Learn** so both **Antigravity** and **GitHub Copilot** can implement features consistently without guessing architecture, data models, or UI rules.  
+> **App Folder**: `RashAnalyzerLearn/` (sibling to `MyFirstMobileApp/`, `react-nuke-testing-area/`, and future `rashanalyzer-backend/`)  
+> **Stack**: Expo SDK 57 (React Native 0.86, React 19, TypeScript `strict: true`, Expo Router, `expo-dev-client`), `expo-sqlite`, `lucide-react-native`, `react-native-svg`, Reanimated + Gesture Handler, `chess.js`, Stockfish, Bundled Neural TTS (`sherpa-onnx` / Piper), Bundled Human Chess Policy ONNX
 
 ---
 
-## Why This Project Exists
+## Core Architectural Breakthroughs
 
-RashAnalyzer (founded in 2023 by Rashdan Ahmed) spans **12 scientific and creative departments**, ongoing hardware/software projects (such as **Robosa** and **Laslink**), and upcoming **role admission exams**—all supported by a close-knit team of Main Lab and Junior Lab members who frequently study and play **offline**.
+1. **Composable Block + Shared `vars` Lesson Engine (Ultra-Low Cost Curriculum)**
+   - Instead of coding custom components or creating heavy images for every topic (e.g., *Double Bishop Checkmate*, *Quadratic Vertex*, *Ohm's Law*), every lesson is a sequence of **Pages (`LessonPage[]`)** composed from ~14 **reusable premade Blocks** (`coach`, `equation`, `graph`, `geometry_canvas`, `sliders`, `chess_board`, `code_trace`, `mcq`, `match`, `fill_blank`, `order_builder`, `var_assertion`, etc.).
+   - All blocks on a page share a **reactive `vars` store** (`{ m: 2, b: 1, moveIndex: 0 }`)—so moving a slider updates the equation, redraws the SVG graph, changes the coach text (`voice: true | false`), and validates the user's answer with **zero custom code or PNGs per lesson**.
 
-**RashAnalyzer Learn** turns that entire curriculum and lab culture into a **Duolingo-style, offline-first mobile app** with:
-1. **Gamified Learning Paths** across all 12 departments (launching first with *Hyper-Math*, Computer Science, Physics, and Chess).
-2. **Duolingo-Grade Tactile UI** powered by `lucide-react-native` icons, explicit accessible controls, and a dedicated Figma asset backup/reference pipeline.
-3. **Interactive Chess Lessons, Offline/Online Play, & Chess.com-Style Game Review** with automatic mistake-to-puzzle practice.
-4. **Natural Offline Coach & Bundled Neural Voice** (real on-device neural speech + instant reaction clips—no robotic system `SpeechSynthesis`).
-5. **Prebuilt + Live "Clone Bots"** trained from game histories so members can play against preset lab bots or AI clones of themselves and teammates offline.
+2. **Auto-Syncing JSON Lesson Packs ("Sync to Get Lessons")**
+   - Because blocks are tiny JSON payloads (~1–5 KB per lesson), new courses and lessons roll out via a **separate backend** (`/api/learn/packs/manifest`) and download automatically in the background into SQLite—no app store updates or heavy downloads needed.
+
+3. **Zero-Friction Local Accounts + Optional Google Recovery Link**
+   - Anyone can open the app offline, type their **Name + optional Lab info**, and start immediately—**never forced onto Google Sign-In**.
+   - Linking a Google account (or backend password) is an **optional cloud backup** so progress, XP, Chess games, and Clone Bots aren't lost if a phone breaks or gets wiped.
+
+4. **Versioned Rollout (`v1.1` → `v2.0`)**
+   - Clean progressive delivery from Core Duolingo + Block Engine (`v1.1`) → Sync & Packs (`v1.2`) → Chess Arena (`v1.3`) → Stockfish Game Review & Neural Voice (`v1.4`) → Clone Bots & Role Exams (`v1.5`) → **Football Tournament & Match Tab (`v1.7`)** → **Live Match Video Streaming & Full Lab Hub (`v2.0`)**.
 
 ---
 
 ## Planning Documents Map
 
-| File | Purpose | Key Topics Covered |
+| File | Scope | Reliance Level for Implementation |
 |---|---|---|
-| [01-PRODUCT-OVERVIEW.md](./01-PRODUCT-OVERVIEW.md) | Vision, users, & roadmap | 12 departments, lab personas, language-friendly UX, 4-phase rollout |
-| [02-ARCHITECTURE-AND-SYNC.md](./02-ARCHITECTURE-AND-SYNC.md) | Tech stack & offline sync | Folder tree (`src/ai/`, `assets/ai/`), SQLite tables, `sync_outbox`, backend contract |
-| [03-UI-DESIGN-SYSTEM-AND-FIGMA.md](./03-UI-DESIGN-SYSTEM-AND-FIGMA.md) | UI, Lucide, & Figma pipeline | Green-polygon palette, 3D buttons, explicit audio/coach UI, Lucide map, Figma asset rules |
-| [04-AI-CHESS-AND-VOICE.md](./04-AI-CHESS-AND-VOICE.md) | AI, neural TTS, & chess review | Bundled Piper/Kokoro TTS, Coach Brain, Stockfish Win%/Accuracy, Clone Bot architecture |
-| [05-CURRICULUM-AND-EXECUTION-CHECKLIST.md](./05-CURRICULUM-AND-EXECUTION-CHECKLIST.md) | Content schema & build plan | 5 exercise types, 12-department syllabus, *Hyper-Math* starter units, milestone checklist |
+| [01-PRODUCT-OVERVIEW.md](./01-PRODUCT-OVERVIEW.md) | Vision, personas, `v1.1`–`v2.0` release roadmap, accounts, QoL features | Product scope & release gates |
+| [02-ARCHITECTURE-AND-SYNC.md](./02-ARCHITECTURE-AND-SYNC.md) | App tree, SQLite schema, OTA Lesson Pack sync, local-to-Google account merge | Client storage & sync contract |
+| [03-UI-DESIGN-SYSTEM-AND-FIGMA.md](./03-UI-DESIGN-SYSTEM-AND-FIGMA.md) | Palette, **Lexend Deca + Inter + Special Fonts**, Lucide icons, explicit UI rules, Figma pipeline | UI components & typography |
+| [04-AI-CHESS-AND-VOICE.md](./04-AI-CHESS-AND-VOICE.md) | Bundled Piper neural TTS, Coach Brain (`voice: true/false`), Stockfish Game Review, Clone Bots | AI runtime & chess analytics |
+| [05-CURRICULUM-AND-EXECUTION-CHECKLIST.md](./05-CURRICULUM-AND-EXECUTION-CHECKLIST.md) | **Block + `vars` Engine Spec**, 12-department syllabus, JSON schema, milestone checklist | Lesson engine & build tasks |
+| [06-BACKEND-AND-FOOTBALL.md](./06-BACKEND-AND-FOOTBALL.md) | **Separate Backend API/DB**, Football Tab (Tournaments, Scoreboard, **Live Streaming** in `v2.0`) | Backend & Football specs |
 
 ---
 
-## Core Non-Negotiable Principles
+## Non-Negotiable Engineering Rules
 
-1. **100% Usable Offline From First Launch**: Lessons, neural voice packs, Stockfish game review, Clone Bots, and progress persistence must all work with zero internet.
-2. **No Hidden or Ambiguous UI**: Every control (mute voice, mute SFX, switch coach mode, flip chess board, sync status) has an explicit, labeled, icon-backed UI button or switch—never "tap the banner/chat box to turn off sound."
-3. **Consistent Iconography + Figma Readiness**: Standard UI uses `lucide-react-native`; custom brand/mascot/chess/badge visuals follow a strict Figma export folder and naming spec so placeholder assets can be swapped cleanly at any time.
-4. **Phased Delivery**: Build a rock-solid, joyful Phase 1 learning loop first, then layer in Sync/Leagues, Chess Arena + Review + Clone Bots, Role Admission Exams, and the Lab Hub cleanly without rewrites.
+1. **100% Usable Offline**: Studying, lesson packs already synced, voice clips, neural TTS, local accounts, chess bots, and game review work with zero network.
+2. **Explicit UI Controls Only**: Never hide mute/voice/settings behind weird gestures (like tapping a chat bubble to turn off sound). Every toggle uses an explicit labeled button/switch with a `lucide-react-native` icon and `>= 44×44dp` touch target.
+3. **Typography Discipline**: **Mostly `Lexend Deca`**, selective **`Inter`** sprinkles for dense numbers/PGN/metadata, and **stylish display/mono accents** (`Space Grotesk` / `JetBrains Mono`) reserved strictly for special pages (trophies, certificates, matchday headers, code blocks).
+4. **Blocks Over Bespoke Screens**: Before building a one-off screen or image for a lesson topic, check if it can be expressed as reusable **Blocks + shared `vars`** in JSON.
