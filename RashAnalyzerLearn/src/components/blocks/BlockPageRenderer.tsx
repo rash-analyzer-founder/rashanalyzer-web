@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Minus, Plus, RotateCcw, Volume2 } from 'lucide-react-native';
 import Svg, { Circle, Line } from 'react-native-svg';
@@ -22,6 +22,7 @@ import { Radii, Spacing } from '@/theme/tokens';
 export interface BlockPageRendererProps {
   page: LessonPage;
   initialVars?: PageVars;
+  disabled?: boolean;
   onVarsChange?: (vars: PageVars) => void;
   onPageResult?: (correct: boolean, explanation: string) => void;
 }
@@ -33,6 +34,7 @@ export interface BlockPageRendererProps {
 export function BlockPageRenderer({
   page,
   initialVars,
+  disabled = false,
   onVarsChange,
   onPageResult,
 }: BlockPageRendererProps) {
@@ -40,13 +42,28 @@ export function BlockPageRenderer({
   const { preferences } = useAppState();
   const [vars, setVars] = useState<PageVars>(() => ({ ...(initialVars ?? page.vars) }));
 
+  useEffect(() => {
+    if (preferences.coachMode !== 'voice_and_text' || !preferences.voiceEnabled) return;
+    const autoVoiceBlock = page.blocks.find(
+      (b) => b.type === 'coach' && b.voice && b.autoSpeak !== false
+    );
+    if (autoVoiceBlock && autoVoiceBlock.type === 'coach') {
+      void voiceEngine.speak(interpolateVars(autoVoiceBlock.text, page.vars), {
+        voiceEnabled: preferences.voiceEnabled,
+        speed: preferences.voiceSpeed,
+      });
+    }
+  }, [page.id, preferences.coachMode, preferences.voiceEnabled, preferences.voiceSpeed, page.blocks, page.vars]);
+
   const setVar = (key: string, value: PageVarValue) => {
+    if (disabled) return;
     const nextVars = { ...vars, [key]: value };
     setVars(nextVars);
     onVarsChange?.(nextVars);
   };
 
   const resetVars = () => {
+    if (disabled) return;
     const nextVars = { ...page.vars };
     setVars(nextVars);
     onVarsChange?.(nextVars);
@@ -58,10 +75,15 @@ export function BlockPageRenderer({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Reset interactive page values"
+          disabled={disabled}
           onPress={resetVars}
           style={[
             styles.resetBtn,
-            { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle },
+            {
+              backgroundColor: colors.bgSurface,
+              borderColor: colors.borderSubtle,
+              opacity: disabled ? 0.5 : 1,
+            },
           ]}
         >
           <RotateCcw size={14} color={colors.textMuted} />
@@ -76,6 +98,7 @@ export function BlockPageRenderer({
           key={block.id}
           block={block}
           vars={vars}
+          disabled={disabled}
           setVar={setVar}
           voiceSpeed={preferences.voiceSpeed}
           hapticsEnabled={preferences.hapticsEnabled}
@@ -89,6 +112,7 @@ export function BlockPageRenderer({
 function BlockItem({
   block,
   vars,
+  disabled,
   setVar,
   voiceSpeed,
   hapticsEnabled,
@@ -96,6 +120,7 @@ function BlockItem({
 }: {
   block: LessonBlock;
   vars: PageVars;
+  disabled: boolean;
   setVar: (key: string, value: PageVarValue) => void;
   voiceSpeed: 0.85 | 1.0 | 1.15;
   hapticsEnabled: boolean;
@@ -238,10 +263,11 @@ function BlockItem({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Decrease ${ctrl.label}`}
+                  disabled={disabled}
                   onPress={() =>
                     setVar(ctrl.var, Math.max(ctrl.min, Number((current - ctrl.step).toFixed(2))))
                   }
-                  style={[styles.stepBtn, { backgroundColor: colors.bgElevated }]}
+                  style={[styles.stepBtn, { backgroundColor: colors.bgElevated, opacity: disabled ? 0.5 : 1 }]}
                 >
                   <Minus size={16} color={colors.textPrimary} />
                 </Pressable>
@@ -251,10 +277,11 @@ function BlockItem({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Increase ${ctrl.label}`}
+                  disabled={disabled}
                   onPress={() =>
                     setVar(ctrl.var, Math.min(ctrl.max, Number((current + ctrl.step).toFixed(2))))
                   }
-                  style={[styles.stepBtn, { backgroundColor: colors.bgElevated }]}
+                  style={[styles.stepBtn, { backgroundColor: colors.bgElevated, opacity: disabled ? 0.5 : 1 }]}
                 >
                   <Plus size={16} color={colors.textPrimary} />
                 </Pressable>
@@ -272,7 +299,7 @@ function BlockItem({
         <ChessBoard
           fen={activeFen}
           orientation={block.orientation ?? 'white'}
-          interactive={block.mode === 'puzzle'}
+          interactive={block.mode === 'puzzle' && !disabled}
           highlightSquares={block.arrows?.[0]}
           onMoveUci={(uci) => {
             if (block.mode === 'puzzle' && block.acceptedMovesUci) {
@@ -313,6 +340,7 @@ function BlockItem({
           <AppText variant="label">{block.prompt}</AppText>
           <TactileButton
             label="Check Values"
+            disabled={disabled}
             hapticsEnabled={hapticsEnabled}
             onPress={() => {
               const passed = Object.entries(block.equals).every(
@@ -335,6 +363,7 @@ function BlockItem({
               key={opt.id}
               tone="neutral"
               label={opt.label}
+              disabled={disabled}
               hapticsEnabled={hapticsEnabled}
               onPress={() =>
                 onPageResult?.(opt.id === block.correctOptionId, block.explanation)

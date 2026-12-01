@@ -131,7 +131,7 @@ export default function LessonPlayerScreen() {
   }, [found, pages]);
 
   useEffect(() => {
-    if (!draftLoaded || draftError || !found || pages.length === 0) return;
+    if (finished || !draftLoaded || draftError || !found || pages.length === 0) return;
 
     let cancelled = false;
     const saveDraft = async () => {
@@ -164,7 +164,7 @@ export default function LessonPlayerScreen() {
     return () => {
       cancelled = true;
     };
-  }, [combo, draftError, draftLoaded, found, pageVars, pages.length, stepIndex]);
+  }, [combo, draftError, draftLoaded, finished, found, pageVars, pages.length, stepIndex]);
 
   if (!found) {
     return (
@@ -197,15 +197,14 @@ export default function LessonPlayerScreen() {
     ((stepIndex + (feedback?.correct ? 1 : 0)) / Math.max(1, totalSteps)) * 100
   );
 
-  const handleSubmitAnswer = async (submission: ExerciseSubmission) => {
-    if (feedback || !exercise) return;
+  const applyOutcome = async (correct: boolean, rawMessage: string, errorTag?: string) => {
+    if (feedback) return;
 
-    if (submission.correct) {
+    if (correct) {
       const nextCombo = combo + 1;
       setCombo(nextCombo);
       setCorrectCount((c) => c + 1);
-      const message =
-        nextCombo >= 3 ? `${nextCombo} in a row! ${exercise.explanation}` : exercise.explanation;
+      const message = nextCombo >= 3 ? `${nextCombo} in a row! ${rawMessage}` : rawMessage;
       setFeedback({ correct: true, message });
       await playReactionClip(nextCombo >= 3 ? 'combo' : 'correct', preferences.sfxEnabled);
       if (preferences.coachMode === 'voice_and_text') {
@@ -217,7 +216,7 @@ export default function LessonPlayerScreen() {
     } else {
       setCombo(0);
       await loseHeart();
-      const message = getSubjectCoachLine(submission.errorTag, exercise.explanation);
+      const message = errorTag ? getSubjectCoachLine(errorTag, rawMessage) : rawMessage;
       setFeedback({ correct: false, message });
       await playReactionClip('wrong', preferences.sfxEnabled);
       if (preferences.coachMode === 'voice_and_text') {
@@ -227,6 +226,11 @@ export default function LessonPlayerScreen() {
         });
       }
     }
+  };
+
+  const handleSubmitAnswer = async (submission: ExerciseSubmission) => {
+    if (!exercise) return;
+    await applyOutcome(submission.correct, exercise.explanation, submission.errorTag);
   };
 
   const handleContinue = async () => {
@@ -253,13 +257,7 @@ export default function LessonPlayerScreen() {
   };
 
   const handlePageResult = (correct: boolean, message: string) => {
-    if (feedback) return;
-    setFeedback({ correct, message });
-    if (correct) {
-      setCorrectCount((count) => count + 1);
-    } else {
-      setCombo(0);
-    }
+    void applyOutcome(correct, message);
   };
 
   if (isPageLesson && !draftLoaded && !draftError) {
@@ -405,6 +403,7 @@ export default function LessonPlayerScreen() {
               key={`${lesson.id}-${stepIndex}`}
               page={page}
               initialVars={pageVars}
+              disabled={feedback !== null}
               onVarsChange={setPageVars}
               onPageResult={handlePageResult}
             />
