@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,6 +18,7 @@ import { ChessBoard } from '@/components/chess/ChessBoard';
 import { AppText } from '@/components/ui/AppText';
 import { AudioControlSheet } from '@/components/ui/AudioControlSheet';
 import { TactileButton } from '@/components/ui/TactileButton';
+import { saveCompletedChessGame } from '@/db/chessGames';
 import { useAppState } from '@/state/AppStateContext';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { Radii, Spacing } from '@/theme/tokens';
@@ -30,12 +31,16 @@ export default function ChessPlayScreen() {
   }>();
   const router = useRouter();
   const { colors } = useAppTheme();
-  const { preferences, updatePreferences } = useAppState();
+  const { preferences, updatePreferences, refreshState } = useAppState();
 
   const [game, setGame] = useState(() => new Chess());
   const [fen, setFen] = useState(() => game.fen());
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
   const [audioSheetOpen, setAudioSheetOpen] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const savedGameId = useRef<string | null>(null);
+  const savingGame = useRef(false);
 
   const activeBot = useMemo(
     () => LAB_BOT_PRESETS.find((b) => b.id === botId) ?? LAB_BOT_PRESETS[0],
@@ -46,7 +51,46 @@ export default function ChessPlayScreen() {
     if (game.isCheckmate()) return `Checkmate! ${game.turn() === 'w' ? 'Black' : 'White'} wins`;
     if (game.isDraw()) return 'Draw';
     return `${game.turn() === 'w' ? 'White' : 'Black'} to move${game.inCheck() ? ' (Check!)' : ''}`;
-  }, [fen, game]);
+  }, [game]);
+
+  const persistFinishedGame = async (finishedGame: Chess) => {
+    if (!gameId || savingGame.current || savedGameId.current === gameId) return;
+
+    savingGame.current = true;
+    setSaveStatus('saving');
+    setSaveError(null);
+    try {
+      await saveCompletedChessGame({
+        id: gameId,
+        mode,
+        opponentId: mode === 'bot' || mode === 'clone' ? activeBot.id : 'local_player',
+        playerColor: 'white',
+        pgn: finishedGame.pgn(),
+        result: finishedGame.isCheckmate()
+          ? finishedGame.turn() === 'w'
+            ? '0-1'
+            : '1-0'
+          : '1/2-1/2',
+        termination: finishedGame.isCheckmate() ? 'checkmate' : 'draw',
+        playedAt: new Date().toISOString(),
+      });
+      savedGameId.current = gameId;
+      setSaveStatus('saved');
+      try {
+        await refreshState();
+      } catch (error) {
+        setSaveError(
+          error instanceof Error ? `Game saved, but stats could not refresh: ${error.message}` :
+            'Game saved, but stats could not refresh.'
+        );
+      }
+    } catch (error) {
+      setSaveStatus('error');
+      setSaveError(error instanceof Error ? error.message : 'Unable to save the completed game.');
+    } finally {
+      savingGame.current = false;
+    }
+  };
 
   const handlePlayerMove = (uci: string) => {
     const next = new Chess(game.fen());
@@ -68,6 +112,7 @@ export default function ChessPlayScreen() {
 
     setGame(next);
     setFen(next.fen());
+    if (next.isGameOver()) void persistFinishedGame(next);
   };
 
   return (
@@ -126,6 +171,30 @@ export default function ChessPlayScreen() {
           onMoveUci={handlePlayerMove}
         />
 
+        {game.isGameOver() ? (
+          <View style={styles.saveStatus}>
+            <AppText
+              variant="caption"
+              color={saveStatus === 'error' ? colors.heartCoral : colors.textMuted}
+            >
+              {saveError ??
+                (saveStatus === 'saved'
+                  ? 'Completed game saved for review and sync.'
+                  : saveStatus === 'saving'
+                    ? 'Saving completed game...'
+                    : 'Completed game is ready to save.')}
+            </AppText>
+            {saveStatus === 'error' ? (
+              <TactileButton
+                tone="secondary"
+                label="Retry Save"
+                onPress={() => void persistFinishedGame(game)}
+                hapticsEnabled={preferences.hapticsEnabled}
+              />
+            ) : null}
+          </View>
+        ) : null}
+
         <View
           style={[
             styles.pgnCard,
@@ -142,7 +211,8 @@ export default function ChessPlayScreen() {
 
         <TactileButton
           tone="secondary"
-          label="Open Game Review"
+          label={saveStatus === 'saved' ? 'Open Game Review' : 'Review After Game Ends'}
+          disabled={saveStatus !== 'saved'}
           leftIcon={<BarChart3 size={18} color="#FFFFFF" />}
           onPress={() =>
             router.push({
@@ -185,4 +255,5 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     gap: 4,
   },
+  saveStatus: { gap: Spacing.sm },
 });

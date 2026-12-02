@@ -4,20 +4,25 @@
     "slug": "rashanalyzer-learn",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/brand/RashAnalyzerAppLogoRainbowversion.png",
     "scheme": "rashanalyzerlearn",
     "userInterfaceStyle": "automatic",
     "android": {
-      "package": "com.rashanalyzer.learn",
+      "package": "com.rashanalyzer.gigachadapp",
       "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#22C55E"
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/brand/adaptive_foreground_rashanalyzerapp.png",
+        "monochromeImage": "./assets/brand/monochromeapplogo.png"
       }
     },
     "ios": {
-      "bundleIdentifier": "com.rashanalyzer.learn"
+      "bundleIdentifier": "com.rashanalyzer.learn",
+      "icon": "./assets/brand/RashAnalyzerAppLogoRainbowversion.png"
     },
     "web": {
-      "output": "static"
+      "output": "static",
+      "favicon": "./assets/brand/RashAnalyzerAppLogoRainbowversion.png"
     },
     "plugins": [
       "expo-router",
@@ -28,10 +33,13 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#22C55E"
+          "backgroundColor": "#22C55E",
+          "image": "./assets/brand/adaptive_foreground_rashanalyzerapp.png",
+          "imageWidth": 120
         }
       ],
-      "./plugins/withBundledAiAssets"
+      "./plugins/withBundledAiAssets",
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

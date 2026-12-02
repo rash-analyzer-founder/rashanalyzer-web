@@ -103,7 +103,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       `SELECT lesson_id FROM lesson_mastery WHERE completions > 0`
     );
     const mistakeRow = await db.getFirstAsync<{ count: number }>(
-      `SELECT COUNT(*) as count FROM mistake_bank WHERE resolved = 0`
+      `SELECT COUNT(*) as count
+       FROM mistake_bank
+       WHERE resolved = 0 AND source_type = 'lesson'`
     );
     const activityRows = await db.getAllAsync<{ local_date: string }>(
       `SELECT local_date FROM daily_activity WHERE xp_earned > 0 ORDER BY local_date DESC`
@@ -150,7 +152,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refreshState();
+    let cancelled = false;
+    void Promise.resolve().then(async () => {
+      if (!cancelled) await refreshState();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [refreshState]);
 
   const setActiveCourse = useCallback(

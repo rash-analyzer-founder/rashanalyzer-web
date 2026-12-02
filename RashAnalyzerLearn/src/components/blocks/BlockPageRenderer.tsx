@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Minus, Plus, RotateCcw, Volume2 } from 'lucide-react-native';
 import Svg, { Circle, Line } from 'react-native-svg';
@@ -41,19 +41,27 @@ export function BlockPageRenderer({
   const { colors } = useAppTheme();
   const { preferences } = useAppState();
   const [vars, setVars] = useState<PageVars>(() => ({ ...(initialVars ?? page.vars) }));
+  const autoSpokenPageId = useRef<string | null>(null);
 
   useEffect(() => {
-    if (preferences.coachMode !== 'voice_and_text' || !preferences.voiceEnabled) return;
+    if (
+      autoSpokenPageId.current === page.id ||
+      preferences.coachMode !== 'voice_and_text' ||
+      !preferences.voiceEnabled
+    ) {
+      return;
+    }
     const autoVoiceBlock = page.blocks.find(
       (b) => b.type === 'coach' && b.voice && b.autoSpeak !== false
     );
     if (autoVoiceBlock && autoVoiceBlock.type === 'coach') {
-      void voiceEngine.speak(interpolateVars(autoVoiceBlock.text, page.vars), {
+      autoSpokenPageId.current = page.id;
+      void voiceEngine.speak(interpolateVars(autoVoiceBlock.text, vars), {
         voiceEnabled: preferences.voiceEnabled,
         speed: preferences.voiceSpeed,
       });
     }
-  }, [page.id, preferences.coachMode, preferences.voiceEnabled, preferences.voiceSpeed, page.blocks, page.vars]);
+  }, [page.id, page.blocks, preferences.coachMode, preferences.voiceEnabled, preferences.voiceSpeed, vars]);
 
   const setVar = (key: string, value: PageVarValue) => {
     if (disabled) return;

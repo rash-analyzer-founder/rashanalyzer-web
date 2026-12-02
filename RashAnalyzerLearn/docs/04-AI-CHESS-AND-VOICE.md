@@ -38,7 +38,7 @@ All AI runtime code lives inside `src/ai/` and loads bundled offline assets from
 ## 3. Chess.com-Style Game Review (`src/ai/chess/`, `v1.4`)
 
 ### Pipeline
-1. **Engine Scan (`stockfishBridge.ts`)**: Walks every ply with `chess.js` and runs Stockfish (`MultiPV = 2`, default offline depth `12`, battery-aware fallback to `9`; optional cloud depth `18+` when online).
+1. **Engine Scan (`stockfishBridge.ts`)**: Uses the bundled Stockfish.js 19 Lite single-threaded WASM engine through a Web Worker on web and a hidden WebView worker on Android/iOS. It analyzes each position with `MultiPV = 2` at depth 12 by default (user-adjustable from 8 to 16), streams progress, and cancels work when the review screen closes.
 2. **Centipawns → Win Probability (`Win%`)**:
    $$\text{Win\%}(cp) = 50 + 50 \cdot \left(\frac{2}{1 + e^{-0.00368208 \cdot cp}} - 1\right)$$
    *(Mates clamp to `100%` / `0%`. Compute `ΔWin% = max(0, moverWinBefore - moverWinAfter)`.)*
@@ -51,8 +51,10 @@ All AI runtime code lives inside `src/ai/` and loads bundled offline assets from
    - **Miss**: Opponent's prior move lost `≥ 12%` Win% and player missed the punishment (`ΔWin% ≥ 8%`).
 4. **Accuracy %**:
    $$\text{MoveAcc} = \text{clamp}\left(103.1668 \cdot e^{-0.04354 \cdot \Delta\text{Win\%}} - 3.1669,\ 0,\ 100\right)$$
-5. **Retry My Mistakes (`mistakeToPuzzle.ts`)**:
-   - Automatically turns Mistakes, Misses, and Blunders into `chess_move` Block Lessons queued inside `mistake_bank`.
+5. **Retry My Mistakes (`mistakeToPuzzle.ts`, planned)**:
+   - Future work: turn Mistakes, Misses, and Blunders into `chess_move` Block Lessons queued inside `mistake_bank`.
+
+The bundled Stockfish.js engine is GPL-3.0. Its complete license and corresponding source link are included in `assets/ai/chess/`.
 
 ---
 

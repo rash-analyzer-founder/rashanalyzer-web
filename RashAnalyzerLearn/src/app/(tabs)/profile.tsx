@@ -24,15 +24,36 @@ export default function ProfileLabHubScreen() {
   const { stats, preferences, refreshState } = useAppState();
   const [audioSheetOpen, setAudioSheetOpen] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
+  const [syncing, setSyncing] = useState(false);
 
   const handleSync = async () => {
-    const result = await syncWithBackend();
-    await refreshState();
-    setSyncMessage(
-      result.ok
-        ? `Synced ${result.pushed} event(s).`
-        : `Offline mode (${result.pendingRemaining} queued locally).`
-    );
+    if (syncing) return;
+    setSyncing(true);
+    setSyncMessage('');
+    try {
+      const result = await syncWithBackend();
+      try {
+        await refreshState();
+      } catch (error) {
+        setSyncMessage(
+          result.ok
+            ? `Synced ${result.pushed} event(s), but stats could not refresh: ${
+                error instanceof Error ? error.message : 'Unknown error.'
+              }`
+            : result.error ?? 'Unable to refresh sync status.'
+        );
+        return;
+      }
+      setSyncMessage(
+        result.ok
+          ? `Synced ${result.pushed} event(s).`
+          : `${result.error ?? 'Sync unavailable'} (${result.pendingRemaining} queued locally).`
+      );
+    } catch (error) {
+      setSyncMessage(error instanceof Error ? `Sync failed: ${error.message}` : 'Sync failed.');
+    } finally {
+      setSyncing(false);
+    }
   };
 
   return (
@@ -84,7 +105,8 @@ export default function ProfileLabHubScreen() {
           />
           <TactileButton
             tone="primary"
-            label={`Sync Now (${stats.pendingSyncCount} pending)`}
+            label={syncing ? 'Syncing...' : `Sync Now (${stats.pendingSyncCount} pending)`}
+            disabled={syncing}
             leftIcon={<CloudUpload size={18} color="#FFFFFF" />}
             onPress={() => void handleSync()}
             hapticsEnabled={preferences.hapticsEnabled}

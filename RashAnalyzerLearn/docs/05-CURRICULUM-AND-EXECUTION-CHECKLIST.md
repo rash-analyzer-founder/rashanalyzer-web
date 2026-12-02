@@ -134,7 +134,8 @@ Instead:
 - [ ] Save finished games in `chess_games`; enable online turn-based/live matches + RashAnalyzer Elo.
 
 ### `v1.4` — Stockfish Game Review & Bundled Neural Voice
-- [ ] Native Stockfish JSI bridge + SVG Eval Bar & Eval Graph + `analysisConfig.ts` thresholds.
+- [x] Bundled Stockfish.js Lite WASM bridge (Web Worker/WebView), move-by-move review, eval graph, classifications, and adjustable depth.
+- [ ] Native C++/JSI engine integration, battery-aware background analysis, and cloud depth-18+ review.
 - [ ] "Retry My Mistakes" pipeline (`mistakeToPuzzle.ts` → `mistake_bank`).
 - [ ] Bundle `piper-coach.onnx` + `espeak-ng-data/` (`sherpa-onnx`) + `withBundledAiAssets.js`.
 

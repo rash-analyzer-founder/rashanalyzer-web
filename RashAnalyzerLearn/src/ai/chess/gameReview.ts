@@ -7,6 +7,7 @@ import { getChessMotifCoachLine } from '../coach/coachBrain';
 export interface AnalyzedMove {
   ply: number;
   san: string;
+  bestMoveSan: string;
   uci: string;
   color: 'w' | 'b';
   fenBefore: string;
@@ -21,10 +22,16 @@ export interface AnalyzedMove {
 }
 
 export interface GameReviewReport {
+  depth: number;
   whiteAccuracy: number;
   blackAccuracy: number;
   moves: AnalyzedMove[];
   evalSeries: number[];
+}
+
+export interface GameAnalysisProgress {
+  completedPlies: number;
+  totalPlies: number;
 }
 
 export function cpToWhiteWinPct(cp?: number, mate?: number): number {
@@ -94,7 +101,9 @@ export function classifyWinLoss(params: {
 
 export async function analyzePgnGame(
   pgn: string,
-  depth = ANALYSIS_CONFIG.defaultOfflineDepth
+  depth: number = ANALYSIS_CONFIG.defaultOfflineDepth,
+  onProgress?: (progress: GameAnalysisProgress) => void,
+  signal?: AbortSignal
 ): Promise<GameReviewReport> {
   const parser = new Chess();
   parser.loadPgn(pgn);
@@ -102,17 +111,24 @@ export async function analyzePgnGame(
 
   const board = new Chess();
   const analyzed: AnalyzedMove[] = [];
-  const evalSeries: number[] = [50];
+  if (signal?.aborted) throw createAbortError();
+  const initialEval = await stockfishBridge.evaluatePosition(
+    board.fen(),
+    depth,
+    ANALYSIS_CONFIG.multiPvCount,
+    signal
+  );
+  const initialLine = initialEval.lines[0];
+  const initialWinPct = cpToWhiteWinPct(initialLine?.cp, initialLine?.mate);
+  const evalSeries: number[] = [Number(initialWinPct.toFixed(1))];
+  let evalBefore = initialEval;
   let prevWinLoss = 0;
+  onProgress?.({ completedPlies: 0, totalPlies: history.length });
 
   for (let i = 0; i < history.length; i += 1) {
+    if (signal?.aborted) throw createAbortError();
     const move = history[i];
     const fenBefore = board.fen();
-    const evalBefore = await stockfishBridge.evaluatePosition(
-      fenBefore,
-      depth,
-      ANALYSIS_CONFIG.multiPvCount
-    );
     const bestLine = evalBefore.lines[0];
     const secondLine = evalBefore.lines[1];
 
@@ -121,7 +137,12 @@ export async function analyzePgnGame(
 
     board.move(move);
     const fenAfter = board.fen();
-    const evalAfter = await stockfishBridge.evaluatePosition(fenAfter, depth, 1);
+    const evalAfter = await stockfishBridge.evaluatePosition(
+      fenAfter,
+      depth,
+      ANALYSIS_CONFIG.multiPvCount,
+      signal
+    );
     const afterLine = evalAfter.lines[0];
 
     const whiteAfter = cpToWhiteWinPct(afterLine?.cp, afterLine?.mate);
@@ -136,6 +157,12 @@ export async function analyzePgnGame(
 
     const uci = `${move.from}${move.to}${move.promotion ?? ''}`;
     const bestMoveUci = bestLine?.pvUci[0] ?? uci;
+    const bestMove = new Chess(fenBefore).move({
+      from: bestMoveUci.slice(0, 2),
+      to: bestMoveUci.slice(2, 4),
+      promotion: bestMoveUci.length > 4 ? bestMoveUci[4] : undefined,
+    });
+    const bestMoveSan = bestMove?.san ?? bestMoveUci;
 
     const classification = classifyWinLoss({
       fenAfter,
@@ -150,17 +177,20 @@ export async function analyzePgnGame(
     const accuracy = winLossToMoveAccuracy(winLoss);
     const coachLine = getChessMotifCoachLine(
       undefined,
-      `${move.san} is classified as ${classification}.`
+      classification === 'best' || classification === 'great' || classification === 'brilliant'
+        ? `${move.san} is ${classification}. Stockfish evaluated it at ${whiteAfter.toFixed(1)}% White win chance.`
+        : `${move.san} is ${classification}. Stockfish preferred ${bestMoveSan}; the move lost ${winLoss.toFixed(1)}% win chance.`
     );
 
     analyzed.push({
       ply: i + 1,
       san: move.san,
+      bestMoveSan,
       uci,
       color: move.color,
       fenBefore,
       fenAfter,
-      evalCpWhite: afterLine?.cp ?? 0,
+      evalCpWhite: afterLine?.cp ?? (afterLine?.mate ? Math.sign(afterLine.mate) * 1000 : 0),
       winPctWhite: Number(whiteAfter.toFixed(1)),
       winPctLoss: Number(winLoss.toFixed(1)),
       accuracy,
@@ -170,6 +200,8 @@ export async function analyzePgnGame(
     });
     evalSeries.push(Number(whiteAfter.toFixed(1)));
     prevWinLoss = winLoss;
+    evalBefore = evalAfter;
+    onProgress?.({ completedPlies: i + 1, totalPlies: history.length });
   }
 
   const whiteMoves = analyzed.filter((m) => m.color === 'w');
@@ -180,9 +212,16 @@ export async function analyzePgnGame(
       : Number((arr.reduce((sum, m) => sum + m.accuracy, 0) / arr.length).toFixed(1));
 
   return {
+    depth,
     whiteAccuracy: avg(whiteMoves),
     blackAccuracy: avg(blackMoves),
     moves: analyzed,
     evalSeries,
   };
+}
+
+function createAbortError(): Error {
+  const error = new Error('Game review was cancelled.');
+  error.name = 'AbortError';
+  return error;
 }

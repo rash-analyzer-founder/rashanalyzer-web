@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -28,6 +28,7 @@ import { AudioControlSheet } from '@/components/ui/AudioControlSheet';
 import { FigmaAsset } from '@/components/ui/FigmaAsset';
 import { TactileButton } from '@/components/ui/TactileButton';
 import { getDatabase } from '@/db/schema';
+import { recordLessonMistake } from '@/db/mistakeBank';
 import type { PageVars } from '@/curriculum/blocks';
 import { findLessonById } from '@/curriculum/courses';
 import { useAppState } from '@/state/AppStateContext';
@@ -46,6 +47,11 @@ function isPageVars(value: unknown): value is PageVars {
 
 export default function LessonPlayerScreen() {
   const { lessonId } = useLocalSearchParams<{ lessonId: string }>();
+  const normalizedLessonId = lessonId ?? '';
+  return <LessonPlayerContent key={normalizedLessonId} lessonId={normalizedLessonId} />;
+}
+
+function LessonPlayerContent({ lessonId }: { lessonId: string }) {
   const router = useRouter();
   const { colors } = useAppTheme();
   const {
@@ -62,7 +68,7 @@ export default function LessonPlayerScreen() {
   const [combo, setCombo] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
   const [pageVars, setPageVars] = useState<PageVars>(() => ({ ...(pages[0]?.vars ?? {}) }));
-  const [draftLoaded, setDraftLoaded] = useState(false);
+  const [draftLoaded, setDraftLoaded] = useState(pages.length === 0);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [showHint, setShowHint] = useState(false);
   const [audioSheetOpen, setAudioSheetOpen] = useState(false);
@@ -70,23 +76,14 @@ export default function LessonPlayerScreen() {
     correct: boolean;
     message: string;
   } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
+  const outcomeInProgress = useRef(false);
 
   useEffect(() => {
-    let cancelled = false;
-    setDraftLoaded(false);
-    setDraftError(null);
-    setStepIndex(0);
-    setPageVars({ ...(pages[0]?.vars ?? {}) });
-    setCombo(0);
-    setCorrectCount(0);
+    if (!found || pages.length === 0) return;
 
-    if (!found || pages.length === 0) {
-      setDraftLoaded(true);
-      return () => {
-        cancelled = true;
-      };
-    }
+    let cancelled = false;
 
     const loadDraft = async () => {
       try {
@@ -229,8 +226,19 @@ export default function LessonPlayerScreen() {
   };
 
   const handleSubmitAnswer = async (submission: ExerciseSubmission) => {
-    if (!exercise) return;
-    await applyOutcome(submission.correct, exercise.explanation, submission.errorTag);
+    if (!exercise || feedback || outcomeInProgress.current) return;
+    outcomeInProgress.current = true;
+    setActionError(null);
+    try {
+      if (!submission.correct) {
+        await recordLessonMistake({ lessonId: lesson.id, courseId: course.id, exercise });
+      }
+      await applyOutcome(submission.correct, exercise.explanation, submission.errorTag);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to save lesson progress.');
+    } finally {
+      outcomeInProgress.current = false;
+    }
   };
 
   const handleContinue = async () => {
@@ -257,7 +265,16 @@ export default function LessonPlayerScreen() {
   };
 
   const handlePageResult = (correct: boolean, message: string) => {
-    void applyOutcome(correct, message);
+    if (feedback || outcomeInProgress.current) return;
+    outcomeInProgress.current = true;
+    setActionError(null);
+    void applyOutcome(correct, message)
+      .catch((error: unknown) => {
+        setActionError(error instanceof Error ? error.message : 'Unable to save lesson progress.');
+      })
+      .finally(() => {
+        outcomeInProgress.current = false;
+      });
   };
 
   if (isPageLesson && !draftLoaded && !draftError) {
@@ -436,6 +453,12 @@ export default function LessonPlayerScreen() {
             This lesson has no activities yet.
           </AppText>
         )}
+
+        {actionError ? (
+          <AppText variant="caption" color={colors.heartCoral}>
+            {actionError}
+          </AppText>
+        ) : null}
 
         {exercise?.hint && !feedback ? (
           <Pressable

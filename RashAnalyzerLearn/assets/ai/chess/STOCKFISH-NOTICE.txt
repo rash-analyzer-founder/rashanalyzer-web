@@ -1,0 +1,12 @@
+Stockfish.js 19.0.1 Lite, single-threaded WebAssembly engine
+
+Copyright (c) 2026 Chess.com, LLC.
+Based on Stockfish, copyright by T. Romstad, M. Costalba, J. Kiiski,
+G. Linscott and other contributors.
+
+The Stockfish engine is licensed under GNU GPL version 3. The complete
+license text is in STOCKFISH-COPYING.txt. Corresponding source code and
+build instructions are available at:
+https://github.com/nmrugg/stockfish.js/tree/v19.0.1
+
+The WASM engine uses the Stockfish Lite NNUE network.
