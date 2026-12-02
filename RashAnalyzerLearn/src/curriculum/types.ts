@@ -72,6 +72,29 @@ export interface Lesson {
   xpReward: number;
   exercises: Exercise[];
   pages?: LessonPage[];
+  activityKind?: 'lesson' | 'practical' | 'lightning_round' | 'final_review' | 'unit_review';
+  timeLimitSeconds?: number;
+}
+
+export type UnitPathItemKind =
+  | 'lesson'
+  | 'practice'
+  | 'challenge_mix'
+  | 'weak_spot'
+  | 'practical'
+  | 'lightning_round'
+  | 'final_review'
+  | 'unit_review'
+  | 'chest'
+  | 'trophy';
+
+export interface UnitPathItem {
+  id: string;
+  title: string;
+  kind: UnitPathItemKind;
+  lessonId?: string;
+  afterLessonCount?: number;
+  requiredLessonIds?: string[];
 }
 
 export interface Unit {
@@ -81,6 +104,15 @@ export interface Unit {
   color: string;
   shadowColor: string;
   lessons: Lesson[];
+  path?: UnitPathItem[];
+  chestEvery?: number;
+}
+
+export interface CourseSection {
+  id: string;
+  title: string;
+  subtitle: string;
+  unitIds: string[];
 }
 
 export interface Course {
@@ -92,4 +124,5 @@ export interface Course {
   accentColor: string;
   isFlagship: boolean;
   units: Unit[];
+  sections?: CourseSection[];
 }

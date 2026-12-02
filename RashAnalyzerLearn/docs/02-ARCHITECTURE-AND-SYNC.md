@@ -7,6 +7,13 @@
 - **Prototype vs. Native Phases**:
   - `v1.1`–`v1.3`: Pure JS/TS + SQLite + `chess.js` + SVG blocks run in Expo Go, Dev Build, and Web.
   - `v1.4`–`v2.0`: Expo Dev Build (`eas build`) unlocks native Stockfish JSI, bundled `sherpa-onnx` Piper neural TTS, `human-policy.onnx`, and WebRTC/HLS live match video.
+- **Web rendering**: `web.output` is `single` because `expo-sqlite` starts a browser Worker and requires client-side execution. Production static hosts must rewrite app routes to `index.html` so dynamic lesson and game routes can load.
+
+### Implemented Backend Slice
+
+The sibling `rashanalyzer-backend/` is a runnable Node.js/Express/Socket.IO service using SQLite (`better-sqlite3`). Its current implementation provides username/password registration and login, hashed opaque sessions, authenticated profile and current-league endpoints, idempotent lesson-progress ingestion, bounded accuracy-weighted XP, and live league refresh events. The app stores the session in native SecureStore or browser local storage and queues progress in its SQLite outbox until acknowledged. Users may separately choose to remember a username on the device; passwords are never persisted. This is a local/self-hosted prototype, not a deployed service; it does not yet provide account recovery, Google linking, pack distribution, or server-side answer verification.
+
+The client serializes first-time SQLite initialization through a shared promise so simultaneous screen loads do not open the same browser database repeatedly. Transaction helpers use `withTransactionAsync` on web (exclusive transactions are unsupported there) and retain `withExclusiveTransactionAsync` on native.
 
 ---
 
@@ -29,14 +36,14 @@ RashAnalyzerLearn/
     │   ├── (tabs)/
     │   │   ├── _layout.tsx           # Learn | Practice | Chess | Football (v1.7) | Leagues | Profile
     │   │   ├── index.tsx             # Learn Path + Pack Sync indicator
-    │   │   ├── practice.tsx          # Mistake Bank + Spaced Repetition
+    │   │   ├── practice.tsx          # Mixed challenge practice + weak-spot review
     │   │   ├── arena.tsx             # Chess Arena & Game Review
     │   │   ├── football.tsx          # Football Tournaments & Live Watch (v1.7/v2.0)
     │   │   ├── leagues.tsx           # Quests & RashAnalyzer Leaderboard
     │   │   └── profile.tsx           # Profile, Account/Google Backup, Offline Pack Manager, Lab Hub
     │   ├── lesson/[lessonId].tsx     # Block + Shared Vars Lesson Player (with auto-resume draft)
     │   ├── chess/play/[gameId].tsx   # Live Chess Match
-    │   ├── chess/review/[gameId].tsx # Game Review + Retry Mistakes
+    │   ├── chess/review/[gameId].tsx # Responsive Game Review + move navigation
     │   └── settings/audio.tsx        # Explicit Audio, Voice, Speed & Accessibility Sheet
     ├── components/
     │   ├── ui/                       # AppText, TactileButton, FigmaAsset, AudioControlSheet
@@ -46,7 +53,8 @@ RashAnalyzerLearn/
     │   ├── blocks.ts                 # Block union types + Vars interpolation/evaluator
     │   ├── types.ts                  # Course, Unit, Lesson, LessonPage, PackManifest
     │   ├── packManager.ts            # Bundled + SQLite OTA Lesson Pack loader
-    │   └── courses.ts                # Bundled starter packs (12 departments + Chess)
+    │   ├── courses.ts                # Bundled starter packs (12 departments + Chess)
+    │   └── practiceChallenges.ts     # Authored cross-subject challenge set
     ├── ai/                           # VoiceEngine, CoachBrain, Stockfish, GameReview, CloneBots
     ├── db/                           # SQLite schema, migrations, syncClient, backupExport
     ├── state/                        # AppStateContext + preferences + active session
@@ -63,6 +71,9 @@ All reads and writes hit `expo-sqlite` (WAL mode) first:
 - `user_profile`: `id`, `local_uuid`, `cloud_user_id`, `google_sub`, `username`, `display_name`, `lab_tier` (`main` | `junior`), `avatar_color`, `xp_total`, `gems`, `hearts`, `hearts_updated_at`, `active_course_id`, `elo_rating`, `onboarding_done`, `sync_cursor`
 - `user_preferences`: `id`, `voice_enabled`, `sfx_enabled`, `haptics_enabled`, `coach_mode`, `voice_speed`, `simplified_english`, `theme_mode`, `font_scale`
 - `sync_outbox`: `event_id` (UUID), `event_type`, `payload_json`, `created_at`, `attempts`, `last_error`, `status` (`pending` | `in_flight` | `acked`)
+- `unit_chest_claims` and `unit_trophy_claims`: locally recorded, idempotent chest/trophy gem claims
+- Account session token: stored outside SQLite (SecureStore on native, browser local storage on web); never included in the SQLite backup/sync outbox
+- Remembered username: saved only after explicit user choice (SecureStore on native, browser local storage on web). Passwords are never stored.
 
 ### OTA Lesson Packs & Learning Progress
 - `lesson_packs`: `pack_id` (e.g. `hyper_math_core`), `course_id`, `version`, `checksum`, `size_bytes`, `payload_json`, `source` (`bundled` | `ota`), `updated_at`
@@ -88,9 +99,15 @@ Instead of shipping huge app updates every time new chapters of *Hyper-Math* or 
    - Validates JSON schema before committing into SQLite `lesson_packs`. If a download drops mid-way offline, the previous version remains intact!
 3. **Storage Efficiency**: A 10-lesson interactive unit using Blocks + `vars` is typically **15–40 KB** of JSON—hundreds of lessons download in under 1 second on slow mobile data.
 
+### Current Sync UI Status
+
+The Learn banner reports the SQLite outbox count and says progress is waiting to sync. It does not claim that the device is offline: pending events may simply be awaiting a successful backend acknowledgement. Device connectivity and backend availability are not independently measured there.
+
 ---
 
-## 5. Account Linking & Cloud Recovery Flow
+## 5. Account Linking & Cloud Recovery Flow (Planned)
+
+The current backend supports username/password account registration, login, session lookup/logout, and profile retrieval. It does not implement Google linking, local-to-cloud account merge, or cloud restore. The following recovery flow remains a product specification, not implemented behavior:
 
 1. **Pure Local Start**: User has `local_uuid` + `onboarding_done = 1` with `cloud_user_id = NULL`, `google_sub = NULL`.
 2. **Optional Link Later**:

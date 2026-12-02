@@ -21,7 +21,7 @@
       "icon": "./assets/brand/RashAnalyzerAppLogoRainbowversion.png"
     },
     "web": {
-      "output": "static",
+      "output": "single",
       "favicon": "./assets/brand/RashAnalyzerAppLogoRainbowversion.png"
     },
     "plugins": [

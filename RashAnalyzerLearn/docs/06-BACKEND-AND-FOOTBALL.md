@@ -9,17 +9,26 @@
 - **Online Chess Matches, RashAnalyzer Elo & Shared Clone Profiles**.
 - **Football Tournaments, Live Match Scoreboards & Live Video Streaming (`v1.7`–`v2.0`)**.
 
-### Recommended Backend Stack
+### Current Backend Implementation
+- **Runtime**: Node.js + Express + Socket.IO (`rashanalyzer-backend/`).
+- **Database**: `better-sqlite3` with persistent local SQLite storage; intended for a single-instance self-hosted prototype.
+- **Auth**: Username/password registration and login, salted scrypt password hashes, opaque random 30-day session tokens stored as hashes, logout, and authenticated profile lookup.
+- **Leagues**: Authenticated current standings with divisions capped at 30 accounts, UTC Monday week boundaries, and tier promotion/demotion.
+- **Progress**: Authenticated, event-ID-idempotent sync push. Lesson XP is accuracy-weighted and bounded; only improved best accuracy adds XP. Socket.IO emits standings refresh events.
+- **Run locally**: From `rashanalyzer-backend/`, run `npm install` once and `npm run dev`; defaults are port `4100` and `.data/rashanalyzer.sqlite`. Copy `.env.example` to `.env` to override settings. The Expo web client defaults to the same host on port `4100`; set `EXPO_PUBLIC_BACKEND_URL` for physical devices or other hosts.
+- **Not production-ready**: No HTTPS deployment, account recovery, email verification, deletion, Google OAuth, pack endpoints, cloud sync pull, answer verification, or robust anti-cheat. The client-reported accuracy/base XP must not be trusted for public competitive rewards without server-side verification. Use PostgreSQL and shared Socket.IO infrastructure before multi-instance scaling.
+
+### Longer-Term Backend Stack
 - **Runtime**: Node.js + TypeScript + Express (or Fastify) + Socket.io.
-- **Database**: PostgreSQL (or SQLite WAL for lightweight self-hosted lab deployment, migrating cleanly to Postgres when public).
-- **Auth**: JWT + Refresh Tokens + optional Google OAuth ID-token verification (`google-auth-library`).
+- **Database**: PostgreSQL for public multi-instance use, with migrations and operational backups.
+- **Auth**: Optional Google OAuth ID-token verification (`google-auth-library`) and recovery flows.
 - **Live Video Streaming (`v2.0`)**: LiveKit (WebRTC SFU for low-latency room broadcast) or MediaMTX/HLS ingest + Socket.io scoreboard overlay sync.
 
 ---
 
 ## 2. Core API Contract
 
-### Auth & Account Recovery (`v1.2`)
+### Auth & Account Recovery (`v1.2`, planned)
 - `POST /api/auth/register-local-upgrade` — Promotes a `local_uuid` profile to a password-protected cloud account.
 - `POST /api/auth/link-google` — Verifies Google ID token, creates or recovers cloud account, and **merges** local SQLite snapshot + `sync_outbox` without losing offline XP.
 - `POST /api/auth/login` — Standard username/password or Google restore on a new phone.

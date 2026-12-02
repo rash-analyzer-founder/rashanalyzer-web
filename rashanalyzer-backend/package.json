@@ -1,0 +1,17 @@
+{
+  "name": "rashanalyzer-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RashAnalyzer Learn account, progress, and weekly league API",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "node --env-file-if-exists=.env --watch src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.0.3",
+    "express": "^5.2.1",
+    "socket.io": "^4.8.3"
+  }
+}

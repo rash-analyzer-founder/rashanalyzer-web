@@ -7,7 +7,7 @@ import {
   ArrowLeft,
   ArrowUpDown,
   BarChart3,
-  SlidersHorizontal,
+  Settings,
   Volume2,
   VolumeX,
 } from 'lucide-react-native';
@@ -159,7 +159,7 @@ export default function ChessPlayScreen() {
           onPress={() => setAudioSheetOpen(true)}
           style={[styles.iconBtn, { backgroundColor: colors.bgSurface }]}
         >
-          <SlidersHorizontal size={18} color={colors.textPrimary} />
+          <Settings size={18} color={colors.textPrimary} />
         </Pressable>
       </View>
 

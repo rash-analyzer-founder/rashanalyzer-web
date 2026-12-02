@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
-import { getDatabase } from '@/db/schema';
-import { enqueueSyncEvent, getPendingOutboxCount } from '@/db/syncClient';
+import { getDatabase, withDatabaseTransaction } from '@/db/schema';
+import { enqueueSyncEvent, getPendingOutboxCount, syncWithBackend } from '@/db/syncClient';
+import { getAccountToken } from '@/api/backendClient';
+import { calculateAccuracyXp } from '@/curriculum/rewards';
 
 export type CoachMode = 'voice_and_text' | 'text_only' | 'off';
 export type VoiceSpeed = 0.85 | 1.0 | 1.15;
@@ -36,10 +38,9 @@ interface AppStateContextValue {
   recordLessonCompletion: (params: {
     lessonId: string;
     courseId: string;
-    xpEarned: number;
+    baseXp: number;
     accuracy: number;
-    gemsEarned?: number;
-  }) => Promise<void>;
+  }) => Promise<number>;
   loseHeart: () => Promise<void>;
   refillHearts: (amount?: number) => Promise<void>;
   refreshState: () => Promise<void>;
@@ -201,53 +202,77 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     async ({
       lessonId,
       courseId,
-      xpEarned,
+      baseXp,
       accuracy,
-      gemsEarned = 5,
     }: {
       lessonId: string;
       courseId: string;
-      xpEarned: number;
+      baseXp: number;
       accuracy: number;
-      gemsEarned?: number;
     }) => {
       const db = await getDatabase();
       const now = new Date().toISOString();
       const today = localDateKey();
+      const targetXp = calculateAccuracyXp(baseXp, accuracy);
+      let xpEarned = 0;
+      let gemsEarned = 0;
+      await withDatabaseTransaction(db, async (transaction) => {
+        const mastery = await transaction.getFirstAsync<{
+          completions: number;
+          best_accuracy: number;
+        }>(
+          `SELECT completions, best_accuracy FROM lesson_mastery WHERE lesson_id = ?`,
+          [lessonId]
+        );
+        const previousBestAccuracy = mastery?.best_accuracy ?? 0;
+        const previousBestXp = mastery
+          ? calculateAccuracyXp(baseXp, previousBestAccuracy)
+          : 0;
+        xpEarned = Math.max(0, targetXp - previousBestXp);
+        gemsEarned = mastery?.completions ? 0 : 5;
 
-      await db.runAsync(
-        `UPDATE user_profile SET xp_total = xp_total + ?, gems = gems + ?`,
-        [xpEarned, gemsEarned]
-      );
-      await db.runAsync(
-        `INSERT INTO lesson_mastery (lesson_id, course_id, completions, best_accuracy, crown_level, last_practiced_at)
-         VALUES (?, ?, 1, ?, 1, ?)
-         ON CONFLICT(lesson_id) DO UPDATE SET
-           completions = completions + 1,
-           best_accuracy = MAX(best_accuracy, excluded.best_accuracy),
-           crown_level = MIN(5, crown_level + 1),
-           last_practiced_at = excluded.last_practiced_at`,
-        [lessonId, courseId, accuracy, now]
-      );
-      await db.runAsync(
-        `INSERT INTO daily_activity (local_date, xp_earned, lessons_completed)
-         VALUES (?, ?, 1)
-         ON CONFLICT(local_date) DO UPDATE SET
-           xp_earned = xp_earned + excluded.xp_earned,
-           lessons_completed = lessons_completed + 1`,
-        [today, xpEarned]
-      );
-
+        await transaction.runAsync(
+          `UPDATE user_profile SET xp_total = xp_total + ?, gems = gems + ?`,
+          [xpEarned, gemsEarned]
+        );
+        await transaction.runAsync(
+          `INSERT INTO lesson_mastery (lesson_id, course_id, completions, best_accuracy, crown_level, last_practiced_at)
+           VALUES (?, ?, 1, ?, 1, ?)
+           ON CONFLICT(lesson_id) DO UPDATE SET
+             completions = completions + 1,
+             best_accuracy = MAX(best_accuracy, excluded.best_accuracy),
+             crown_level = MIN(5, crown_level + 1),
+             last_practiced_at = excluded.last_practiced_at`,
+          [lessonId, courseId, accuracy, now]
+        );
+        await transaction.runAsync(
+          `INSERT INTO daily_activity (local_date, xp_earned, lessons_completed)
+           VALUES (?, ?, 1)
+           ON CONFLICT(local_date) DO UPDATE SET
+             xp_earned = xp_earned + excluded.xp_earned,
+             lessons_completed = lessons_completed + 1`,
+          [today, xpEarned]
+        );
+      });
       await enqueueSyncEvent('LESSON_COMPLETED', {
         lessonId,
         courseId,
-        xpEarned,
+        baseXp,
         accuracy,
         gemsEarned,
         clientTimestamp: now,
       });
 
       await refreshState();
+      const token = await getAccountToken();
+      if (token) {
+        void syncWithBackend()
+          .then(() => refreshState())
+          .catch((error: unknown) => {
+            console.error('Background progress sync failed:', error);
+          });
+      }
+      return xpEarned;
     },
     [refreshState]
   );

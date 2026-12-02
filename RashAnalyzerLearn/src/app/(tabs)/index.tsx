@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -6,13 +6,19 @@ import {
   BookOpen,
   Check,
   ChevronDown,
-  CloudCheck,
+  ChevronRight,
   CloudUpload,
+  FlaskConical,
   Flame,
   Gem,
   Heart,
-  Play,
-  SlidersHorizontal,
+  HeartPulse,
+  Lock,
+  Brain,
+  Settings,
+  Target,
+  Trophy,
+  Zap,
   Volume2,
   VolumeX,
   X,
@@ -23,20 +29,101 @@ import { AudioControlSheet } from '@/components/ui/AudioControlSheet';
 import { FigmaAsset } from '@/components/ui/FigmaAsset';
 import { TactileButton } from '@/components/ui/TactileButton';
 import { COURSES, getCourseById } from '@/curriculum/courses';
+import { claimUnitChest, claimUnitTrophy, getClaimedUnitRewards } from '@/db/unitRewards';
 import { useAppState } from '@/state/AppStateContext';
 import { useAppTheme } from '@/theme/ThemeProvider';
+import type { CourseSection, Unit, UnitPathItem } from '@/curriculum/types';
 import { Radii, Spacing } from '@/theme/tokens';
 
-const NODE_OFFSETS = [0, 38, 56, 32, -28, -52, -30];
+const PATH_ALIGNMENTS = [
+  'flex-start',
+  'center',
+  'flex-end',
+  'flex-end',
+  'center',
+  'flex-start',
+] as const;
 
 export default function LearnScreen() {
   const router = useRouter();
   const { colors } = useAppTheme();
-  const { stats, preferences, setActiveCourse, updatePreferences } = useAppState();
+  const { stats, preferences, setActiveCourse, updatePreferences, refreshState } = useAppState();
   const [coursePickerOpen, setCoursePickerOpen] = useState(false);
   const [audioSheetOpen, setAudioSheetOpen] = useState(false);
+  const [claimedChests, setClaimedChests] = useState<string[]>([]);
+  const [claimedTrophies, setClaimedTrophies] = useState<string[]>([]);
+  const [claimingReward, setClaimingReward] = useState<string | null>(null);
+  const [rewardError, setRewardError] = useState('');
 
   const activeCourse = getCourseById(stats.activeCourseId);
+  const sections: CourseSection[] = activeCourse.sections?.length
+    ? activeCourse.sections
+    : [
+        {
+          id: `${activeCourse.id}_default_section`,
+          title: activeCourse.title,
+          subtitle: activeCourse.description,
+          unitIds: activeCourse.units.map((unit) => unit.id),
+        },
+      ];
+
+  useEffect(() => {
+    let active = true;
+    void getClaimedUnitRewards()
+      .then((rewards) => {
+        if (active) {
+          setClaimedChests(rewards.chestClaims);
+          setClaimedTrophies(rewards.trophyClaims);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setRewardError(error instanceof Error ? error.message : 'Unable to load unit rewards.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [stats.completedLessonIds, stats.gems]);
+
+  const openLesson = (lessonId: string) => {
+    router.push({ pathname: '/lesson/[lessonId]', params: { lessonId } });
+  };
+
+  const handleChestClaim = async (unit: Unit, item: UnitPathItem) => {
+    if (!item.afterLessonCount || !item.requiredLessonIds || claimingReward) return;
+    setClaimingReward(item.id);
+    setRewardError('');
+    try {
+      const claimed = await claimUnitChest(unit.id, item.afterLessonCount, item.requiredLessonIds);
+      if (claimed) {
+        const key = `${unit.id}:${item.afterLessonCount}`;
+        setClaimedChests((current) => [...current, key]);
+        await refreshState();
+      }
+    } catch (error) {
+      setRewardError(error instanceof Error ? error.message : 'Unable to collect this chest.');
+    } finally {
+      setClaimingReward(null);
+    }
+  };
+
+  const handleTrophyClaim = async (unit: Unit, item: UnitPathItem) => {
+    if (!item.lessonId || claimingReward) return;
+    setClaimingReward(item.id);
+    setRewardError('');
+    try {
+      const claimed = await claimUnitTrophy(unit.id, item.lessonId);
+      if (claimed) {
+        setClaimedTrophies((current) => [...current, unit.id]);
+        await refreshState();
+      }
+    } catch (error) {
+      setRewardError(error instanceof Error ? error.message : 'Unable to collect this trophy.');
+    } finally {
+      setClaimingReward(null);
+    }
+  };
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bgCanvas }]}>
@@ -94,7 +181,7 @@ export default function LearnScreen() {
             onPress={() => setAudioSheetOpen(true)}
             style={[styles.iconBtn, { backgroundColor: colors.bgSurface }]}
           >
-            <SlidersHorizontal size={18} color={colors.textPrimary} />
+            <Settings size={18} color={colors.textPrimary} />
           </Pressable>
         </View>
       </View>
@@ -109,12 +196,12 @@ export default function LearnScreen() {
           {stats.pendingSyncCount > 0 ? (
             <CloudUpload size={16} color={colors.xpGold} />
           ) : (
-            <CloudCheck size={16} color={colors.brandPrimary} />
+            <Check size={16} color={colors.brandPrimary} />
           )}
           <AppText variant="meta" muted>
             {stats.pendingSyncCount > 0
-              ? `${stats.pendingSyncCount} offline update(s) queued for sync`
-              : 'Offline-first ready • All progress saved locally'}
+              ? `${stats.pendingSyncCount} progress update(s) waiting to sync`
+              : 'Progress saved on this device'}
           </AppText>
         </View>
 
@@ -138,77 +225,178 @@ export default function LearnScreen() {
             />
           </View>
         ) : (
-          activeCourse.units.map((unit) => (
-            <View key={unit.id} style={styles.unitSection}>
+          sections.map((section) => (
+            <View key={section.id} style={styles.sectionGroup}>
               <View
                 style={[
-                  styles.unitBanner,
-                  { backgroundColor: unit.color, borderColor: unit.shadowColor },
+                  styles.sectionBanner,
+                  { backgroundColor: activeCourse.accentColor, borderColor: activeCourse.accentColor },
                 ]}
               >
-                <View style={styles.unitBannerText}>
+                <View style={{ flex: 1, gap: 2 }}>
                   <AppText variant="subtitle" weight="extrabold" color="#FFFFFF">
-                    {unit.title}
+                    {section.title}
                   </AppText>
                   <AppText variant="caption" color="rgba(255,255,255,0.9)">
-                    {unit.subtitle}
+                    {section.subtitle}
                   </AppText>
                 </View>
                 <BookOpen size={22} color="#FFFFFF" />
               </View>
-
-              <View style={styles.pathColumn}>
-                {unit.lessons.map((lesson, idx) => {
-                  const completed = stats.completedLessonIds.includes(lesson.id);
-                  const offset = NODE_OFFSETS[idx % NODE_OFFSETS.length];
-                  return (
-                    <View
-                      key={lesson.id}
-                      style={[styles.nodeWrapper, { transform: [{ translateX: offset }] }]}
-                    >
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Start ${lesson.title}`}
-                        onPress={() =>
-                          router.push({
-                            pathname: '/lesson/[lessonId]',
-                            params: { lessonId: lesson.id },
-                          })
-                        }
-                        style={[
-                          styles.lessonNode,
-                          {
-                            backgroundColor: completed ? colors.xpGold : unit.color,
-                            borderColor: completed ? colors.xpGoldShadow : unit.shadowColor,
-                          },
-                        ]}
-                      >
-                        {completed ? (
-                          <Check size={28} color="#0F172A" strokeWidth={3} />
-                        ) : (
-                          <Play size={26} color="#FFFFFF" fill="#FFFFFF" />
-                        )}
-                      </Pressable>
-                      <AppText variant="caption" weight="bold" style={styles.nodeTitle}>
-                        {lesson.title}
-                      </AppText>
-                      <AppText variant="meta" muted>
-                        +{lesson.xpReward} XP
-                      </AppText>
+              {section.unitIds.map((unitId) => activeCourse.units.find((unit) => unit.id === unitId))
+                .filter((unit): unit is Unit => unit !== undefined)
+                .map((unit) => (
+                  <View key={unit.id} style={styles.unitPath}>
+                    <View style={styles.unitMeta}>
+                      <AppText variant="label" weight="bold">{unit.title}</AppText>
+                      <AppText variant="caption" muted>{unit.subtitle}</AppText>
                     </View>
-                  );
-                })}
+                    {(unit.path ?? []).map((item, pathIndex) => {
+                      const completed = item.lessonId
+                        ? stats.completedLessonIds.includes(item.lessonId)
+                        : false;
+                      const unlocked = (item.requiredLessonIds ?? []).every((id) =>
+                        stats.completedLessonIds.includes(id)
+                      );
+                      const isPractice =
+                        item.kind === 'practice' ||
+                        item.kind === 'challenge_mix' ||
+                        item.kind === 'weak_spot';
+                      const chestKey = `${unit.id}:${item.afterLessonCount ?? 0}`;
+                      const chestClaimed = item.kind === 'chest' && claimedChests.includes(chestKey);
+                      const trophyClaimed = item.kind === 'trophy' && claimedTrophies.includes(unit.id);
+                      const disabled = claimingReward !== null ||
+                        (item.kind === 'chest' && (!unlocked || chestClaimed)) ||
+                        (item.kind === 'trophy' && (!unlocked || trophyClaimed)) ||
+                        (isPractice && !unlocked) ||
+                        (item.lessonId !== undefined && !unlocked);
+                      const lesson = item.lessonId
+                        ? unit.lessons.find((candidate) => candidate.id === item.lessonId)
+                        : undefined;
+                      const nodeStyle = [
+                        styles.pathNode,
+                        {
+                          backgroundColor: completed || chestClaimed || trophyClaimed
+                            ? colors.bgElevated
+                            : colors.bgSurface,
+                          borderColor: item.kind === 'chest' || item.kind === 'trophy'
+                            ? colors.xpGold
+                            : unit.color,
+                          opacity: disabled ? 0.6 : 1,
+                          alignSelf: PATH_ALIGNMENTS[pathIndex % PATH_ALIGNMENTS.length],
+                        },
+                      ];
 
-                <View style={styles.nodeWrapper}>
-                  <FigmaAsset name="chest_closed" size={56} />
-                  <AppText variant="caption" muted>
-                    Unit Chest
-                  </AppText>
-                </View>
-              </View>
+                      if (item.kind === 'chest') {
+                        return (
+                          <Pressable
+                            key={item.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={chestClaimed ? 'Unit chest collected' : 'Collect unit chest'}
+                            disabled={disabled}
+                            onPress={() => void handleChestClaim(unit, item)}
+                            style={nodeStyle}
+                          >
+                            <FigmaAsset name={chestClaimed ? 'chest_open' : 'chest_closed'} size={42} />
+                            <View style={styles.pathCopy}>
+                              <AppText variant="label" weight="bold">
+                                {chestClaimed ? 'Chest collected' : item.title}
+                              </AppText>
+                              <AppText variant="meta" muted>
+                                {unlocked ? '+5 gems' : `Complete the first ${item.afterLessonCount} lessons`}
+                              </AppText>
+                            </View>
+                          </Pressable>
+                        );
+                      }
+
+                      if (item.kind === 'trophy') {
+                        return (
+                          <Pressable
+                            key={item.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={trophyClaimed ? 'Unit trophy collected' : 'Collect unit trophy'}
+                            disabled={disabled}
+                            onPress={() => void handleTrophyClaim(unit, item)}
+                            style={nodeStyle}
+                          >
+                            <FigmaAsset name="trophy_unit" size={42} />
+                            <View style={styles.pathCopy}>
+                              <AppText variant="label" weight="bold">
+                                {trophyClaimed ? 'Trophy collected' : item.title}
+                              </AppText>
+                              <AppText variant="meta" muted>
+                                {unlocked ? '+10 gems' : 'Complete the unit review'}
+                              </AppText>
+                            </View>
+                          </Pressable>
+                        );
+                      }
+
+                      const Icon =
+                        item.kind === 'challenge_mix'
+                          ? Brain
+                          : item.kind === 'weak_spot'
+                            ? HeartPulse
+                            : item.kind === 'practical'
+                              ? FlaskConical
+                              : item.kind === 'lightning_round'
+                                ? Zap
+                                : item.kind === 'final_review' ||
+                                    lesson?.activityKind === 'final_review'
+                                  ? Target
+                                  : item.kind === 'unit_review' ||
+                                      lesson?.activityKind === 'unit_review'
+                                    ? Trophy
+                                    : isPractice
+                                      ? Target
+                                      : BookOpen;
+                      return (
+                        <Pressable
+                          key={item.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={isPractice ? item.title : `Start ${item.title}`}
+                          disabled={disabled}
+                          onPress={() => {
+                            if (isPractice) router.push('/(tabs)/practice');
+                            else if (item.lessonId) openLesson(item.lessonId);
+                          }}
+                          style={nodeStyle}
+                        >
+                          <View style={[styles.pathIcon, { backgroundColor: unit.color }]}>
+                            <Icon size={20} color="#FFFFFF" />
+                          </View>
+                          <View style={styles.pathCopy}>
+                            <AppText variant="label" weight="bold">{item.title}</AppText>
+                            <AppText variant="meta" muted>
+                              {isPractice
+                                ? item.kind === 'weak_spot'
+                                  ? 'Revisit questions you missed'
+                                  : 'Hard questions with a few weak spots mixed in'
+                                : lesson
+                                  ? `Up to ${lesson.xpReward} XP • accuracy-based`
+                                  : item.kind}
+                              {item.kind === 'lightning_round' ? ' • 90 seconds' : ''}
+                            </AppText>
+                          </View>
+                          {completed ? (
+                            <Check size={18} color={colors.xpGold} />
+                          ) : disabled ? (
+                            <Lock size={16} color={colors.textMuted} />
+                          ) : (
+                            <ChevronRight size={18} color={colors.textMuted} />
+                          )}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ))}
             </View>
           ))
         )}
+        {rewardError ? (
+          <AppText variant="caption" color={colors.heartCoral}>{rewardError}</AppText>
+        ) : null}
       </ScrollView>
 
       <Modal
@@ -325,30 +513,37 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   center: { textAlign: 'center' },
-  unitSection: { gap: Spacing.xl },
-  unitBanner: {
+  sectionGroup: { gap: Spacing.lg },
+  sectionBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderRadius: Radii.lg,
     borderWidth: 2,
-    borderBottomWidth: 5,
     padding: Spacing.lg,
     gap: Spacing.md,
   },
-  unitBannerText: { flex: 1, gap: 2 },
-  pathColumn: { alignItems: 'center', gap: Spacing.xl },
-  nodeWrapper: { alignItems: 'center', gap: 4 },
-  lessonNode: {
-    width: 74,
-    height: 74,
-    borderRadius: 37,
-    borderWidth: 2,
-    borderBottomWidth: 6,
+  unitPath: { gap: Spacing.sm },
+  unitMeta: { gap: 2, paddingHorizontal: Spacing.xs },
+  pathNode: {
+    minHeight: 68,
+    width: '88%',
+    maxWidth: 500,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+  },
+  pathIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  nodeTitle: { marginTop: 4 },
+  pathCopy: { flex: 1, gap: 2 },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.55)',

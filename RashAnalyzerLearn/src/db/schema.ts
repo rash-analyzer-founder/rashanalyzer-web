@@ -1,9 +1,20 @@
 import * as SQLite from 'expo-sqlite';
+import { Platform } from 'react-native';
 
 let dbInstance: SQLite.SQLiteDatabase | null = null;
+let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
 export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (dbInstance) return dbInstance;
+  if (dbPromise) return dbPromise;
+  dbPromise = initializeDatabase().catch((error: unknown) => {
+    dbPromise = null;
+    throw error;
+  });
+  return dbPromise;
+}
+
+async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
   const db = await SQLite.openDatabaseAsync('rashanalyzer_learn.db');
   await db.execAsync(`
     PRAGMA journal_mode = WAL;
@@ -46,6 +57,20 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       vars_json TEXT NOT NULL,
       combo INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS unit_chest_claims (
+      unit_id TEXT NOT NULL,
+      milestone INTEGER NOT NULL,
+      claimed_at TEXT NOT NULL,
+      gems_awarded INTEGER NOT NULL DEFAULT 5,
+      PRIMARY KEY (unit_id, milestone)
+    );
+
+    CREATE TABLE IF NOT EXISTS unit_trophy_claims (
+      unit_id TEXT PRIMARY KEY,
+      claimed_at TEXT NOT NULL,
+      gems_awarded INTEGER NOT NULL DEFAULT 10
     );
 
     CREATE TABLE IF NOT EXISTS mistake_bank (
@@ -126,13 +151,28 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   return db;
 }
 
+export async function withDatabaseTransaction(
+  db: SQLite.SQLiteDatabase,
+  task: (transaction: SQLite.SQLiteDatabase) => Promise<void>
+): Promise<void> {
+  if (Platform.OS === 'web') {
+    await db.withTransactionAsync(async () => task(db));
+    return;
+  }
+  await db.withExclusiveTransactionAsync(task);
+}
+
 async function seedDefaults(db: SQLite.SQLiteDatabase): Promise<void> {
   const now = new Date().toISOString();
   await db.runAsync(
     `INSERT OR IGNORE INTO user_profile
       (id, username, display_name, lab_tier, xp_total, gems, hearts, hearts_updated_at, active_course_id, elo_rating)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ['local_member', 'rashdan', 'Rashdan (Local)', 'main', 0, 50, 5, now, 'hyper_math', 800]
+    ['local_member', 'local_learner', 'Local learner', 'main', 0, 50, 5, now, 'hyper_math', 800]
+  );
+  await db.runAsync(
+    `UPDATE user_profile SET username = 'local_learner', display_name = 'Local learner'
+     WHERE id = 'local_member' AND username = 'rashdan' AND display_name = 'Rashdan (Local)'`
   );
 
   await db.runAsync(

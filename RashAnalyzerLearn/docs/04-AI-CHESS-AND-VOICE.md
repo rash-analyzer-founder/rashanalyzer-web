@@ -54,6 +54,12 @@ All AI runtime code lives inside `src/ai/` and loads bundled offline assets from
 5. **Retry My Mistakes (`mistakeToPuzzle.ts`, planned)**:
    - Future work: turn Mistakes, Misses, and Blunders into `chess_move` Block Lessons queued inside `mistake_bank`.
 
+### Review Navigation & Responsive Layout
+
+- On wide web screens, the board/evaluation area sits beside a vertically scrollable move list so both are visible together.
+- On phones, the move list follows the board in the page's vertical scroll flow.
+- Previous/Next buttons remain visible on every screen size. Web users can also step through moves with the left/right arrow keys; these shortcuts are ignored while editing text fields.
+
 The bundled Stockfish.js engine is GPL-3.0. Its complete license and corresponding source link are included in `assets/ai/chess/`.
 
 ---

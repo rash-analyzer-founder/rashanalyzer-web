@@ -3,12 +3,12 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  AlertCircle,
   CheckCircle2,
   Heart,
   Lightbulb,
   RotateCcw,
-  SlidersHorizontal,
+  Settings,
+  Timer,
   Volume2,
   VolumeX,
   X,
@@ -78,6 +78,8 @@ function LessonPlayerContent({ lessonId }: { lessonId: string }) {
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
+  const [xpAwarded, setXpAwarded] = useState(0);
+  const [timeRemaining, setTimeRemaining] = useState<number | null>(null);
   const outcomeInProgress = useRef(false);
 
   useEffect(() => {
@@ -126,6 +128,36 @@ function LessonPlayerContent({ lessonId }: { lessonId: string }) {
       cancelled = true;
     };
   }, [found, pages]);
+
+  useEffect(() => {
+    const timeLimit = found?.lesson.timeLimitSeconds;
+    if (!timeLimit) {
+      setTimeRemaining(null);
+      return;
+    }
+
+    setTimeRemaining(timeLimit);
+    const timerId = setInterval(() => {
+      setTimeRemaining((remaining) => {
+        if (remaining === null) return null;
+        if (remaining <= 1) {
+          clearInterval(timerId);
+          return 0;
+        }
+        return remaining - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timerId);
+  }, [found]);
+
+  useEffect(() => {
+    if (timeRemaining === 0 && !feedback && !finished) {
+      setFeedback({
+        correct: false,
+        message: 'Time is up. Review what you completed, then keep learning.',
+      });
+    }
+  }, [feedback, finished, timeRemaining]);
 
   useEffect(() => {
     if (finished || !draftLoaded || draftError || !found || pages.length === 0) return;
@@ -226,7 +258,7 @@ function LessonPlayerContent({ lessonId }: { lessonId: string }) {
   };
 
   const handleSubmitAnswer = async (submission: ExerciseSubmission) => {
-    if (!exercise || feedback || outcomeInProgress.current) return;
+    if (!exercise || feedback || timeRemaining === 0 || outcomeInProgress.current) return;
     outcomeInProgress.current = true;
     setActionError(null);
     try {
@@ -246,18 +278,19 @@ function LessonPlayerContent({ lessonId }: { lessonId: string }) {
     setFeedback(null);
     setShowHint(false);
 
-    if (stepIndex + 1 < totalSteps) {
+    if (stepIndex + 1 < totalSteps && timeRemaining !== 0) {
       if (isPageLesson) setPageVars({ ...pages[stepIndex + 1].vars });
       setStepIndex((i) => i + 1);
       return;
     }
 
-    await recordLessonCompletion({
+    const earned = await recordLessonCompletion({
       lessonId: lesson.id,
       courseId: course.id,
-      xpEarned: lesson.xpReward,
+      baseXp: lesson.xpReward,
       accuracy,
     });
+    setXpAwarded(earned);
     const db = await getDatabase();
     await db.runAsync(`DELETE FROM lesson_drafts WHERE lesson_id = ?`, [lesson.id]);
     await playReactionClip('lesson_complete', preferences.sfxEnabled);
@@ -265,7 +298,7 @@ function LessonPlayerContent({ lessonId }: { lessonId: string }) {
   };
 
   const handlePageResult = (correct: boolean, message: string) => {
-    if (feedback || outcomeInProgress.current) return;
+    if (feedback || timeRemaining === 0 || outcomeInProgress.current) return;
     outcomeInProgress.current = true;
     setActionError(null);
     void applyOutcome(correct, message)
@@ -304,7 +337,7 @@ function LessonPlayerContent({ lessonId }: { lessonId: string }) {
         <FigmaAsset name="trophy_unit" size={88} />
         <AppText variant="display">Lesson Complete!</AppText>
         <AppText variant="body" muted style={{ textAlign: 'center' }}>
-          Saved offline to your RashAnalyzer progress ledger.
+          Progress saved on this device.
         </AppText>
         <View style={styles.summaryRow}>
           <View
@@ -317,7 +350,7 @@ function LessonPlayerContent({ lessonId }: { lessonId: string }) {
               XP EARNED
             </AppText>
             <AppText variant="title" accent="inter" color={colors.xpGold}>
-              +{lesson.xpReward}
+              +{xpAwarded}
             </AppText>
           </View>
           <View
@@ -394,7 +427,7 @@ function LessonPlayerContent({ lessonId }: { lessonId: string }) {
           onPress={() => setAudioSheetOpen(true)}
           style={[styles.iconBtn, { backgroundColor: colors.bgSurface }]}
         >
-          <SlidersHorizontal size={18} color={colors.textPrimary} />
+          <Settings size={18} color={colors.textPrimary} />
         </Pressable>
       </View>
 
@@ -403,6 +436,14 @@ function LessonPlayerContent({ lessonId }: { lessonId: string }) {
           <AppText variant="caption" muted>
             {course.shortTitle} • {lesson.title}
           </AppText>
+          {timeRemaining !== null ? (
+            <View style={[styles.comboBadge, { backgroundColor: colors.bgElevated }]}>
+              <Timer size={14} color={colors.xpGold} />
+              <AppText variant="meta" accent="inter" weight="bold" color={colors.xpGold}>
+                {Math.floor(timeRemaining / 60)}:{String(timeRemaining % 60).padStart(2, '0')}
+              </AppText>
+            </View>
+          ) : null}
           {combo >= 2 ? (
             <View style={[styles.comboBadge, { backgroundColor: colors.successBg }]}>
               <Zap size={14} color={colors.brandPrimary} />
@@ -454,6 +495,14 @@ function LessonPlayerContent({ lessonId }: { lessonId: string }) {
           </AppText>
         )}
 
+        {feedback && preferences.coachMode === 'off' && exercise ? (
+          <TactileButton
+            label={timeRemaining === 0 ? 'Finish Round' : 'Continue'}
+            onPress={() => void handleContinue()}
+            hapticsEnabled={preferences.hapticsEnabled}
+          />
+        ) : null}
+
         {actionError ? (
           <AppText variant="caption" color={colors.heartCoral}>
             {actionError}
@@ -483,24 +532,24 @@ function LessonPlayerContent({ lessonId }: { lessonId: string }) {
           style={[
             styles.feedbackSheet,
             {
-              backgroundColor: feedback.correct ? colors.successBg : colors.errorBg,
-              borderTopColor: feedback.correct ? colors.brandPrimary : colors.heartCoral,
+              backgroundColor: colors.bgElevated,
+              borderTopColor: colors.xpGold,
             },
           ]}
         >
           <View style={styles.feedbackHead}>
             {feedback.correct ? (
-              <CheckCircle2 size={24} color={colors.brandPrimary} />
+              <CheckCircle2 size={24} color={colors.xpGold} />
             ) : (
-              <AlertCircle size={24} color={colors.heartCoral} />
+              <Lightbulb size={24} color={colors.xpGold} />
             )}
             <AppText
               variant="subtitle"
               weight="extrabold"
-              color={feedback.correct ? colors.brandPrimaryShadow : colors.heartCoralShadow}
+              color={colors.xpGold}
               style={{ flex: 1 }}
             >
-              {feedback.correct ? 'Nicely done!' : 'Review this step'}
+              {feedback.correct ? 'Good thinking!' : "Let's try a new approach"}
             </AppText>
             <Pressable
               accessibilityRole="button"
@@ -518,8 +567,8 @@ function LessonPlayerContent({ lessonId }: { lessonId: string }) {
           </View>
           <AppText variant="body">{feedback.message}</AppText>
           <TactileButton
-            tone={feedback.correct ? 'primary' : 'danger'}
-            label="Continue"
+            tone="neutral"
+            label={timeRemaining === 0 ? 'Finish Round' : 'Continue'}
             onPress={() => void handleContinue()}
             hapticsEnabled={preferences.hapticsEnabled}
           />

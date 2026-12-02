@@ -1,4 +1,4 @@
-import { getDatabase } from './schema';
+import { getDatabase, withDatabaseTransaction } from './schema';
 
 export interface CompletedChessGame {
   id: string;
@@ -29,7 +29,7 @@ export async function saveCompletedChessGame(game: CompletedChessGame): Promise<
     playedAt: game.playedAt,
   });
 
-  await db.withExclusiveTransactionAsync(async (transaction) => {
+  await withDatabaseTransaction(db, async (transaction) => {
     await transaction.runAsync(
       `INSERT OR IGNORE INTO chess_games
         (id, mode, opponent_id, player_color, pgn, result, termination, played_at, synced)

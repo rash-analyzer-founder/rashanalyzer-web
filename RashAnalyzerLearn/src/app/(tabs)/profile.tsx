@@ -6,11 +6,12 @@ import {
   CloudUpload,
   Cpu,
   ShieldCheck,
-  SlidersHorizontal,
+  Settings,
   SunMoon,
 } from 'lucide-react-native';
 
 import { AppText } from '@/components/ui/AppText';
+import { AccountCard } from '@/components/account/AccountCard';
 import { AudioControlSheet } from '@/components/ui/AudioControlSheet';
 import { FigmaAsset } from '@/components/ui/FigmaAsset';
 import { TactileButton } from '@/components/ui/TactileButton';
@@ -46,8 +47,8 @@ export default function ProfileLabHubScreen() {
       }
       setSyncMessage(
         result.ok
-          ? `Synced ${result.pushed} event(s).`
-          : `${result.error ?? 'Sync unavailable'} (${result.pendingRemaining} queued locally).`
+          ? `Synced ${result.pushed} event(s); ${result.pendingRemaining} still waiting.`
+          : `${result.error ?? 'Sync unavailable'} (${result.pendingRemaining} waiting locally).`
       );
     } catch (error) {
       setSyncMessage(error instanceof Error ? `Sync failed: ${error.message}` : 'Sync failed.');
@@ -87,12 +88,12 @@ export default function ProfileLabHubScreen() {
           ]}
         >
           <AppText variant="subtitle" weight="bold">
-            Preferences & Offline Sync
+            Settings & Progress Sync
           </AppText>
           <TactileButton
             tone="secondary"
             label="Audio, Voice & Coach Settings"
-            leftIcon={<SlidersHorizontal size={18} color="#FFFFFF" />}
+            leftIcon={<Settings size={18} color="#FFFFFF" />}
             onPress={() => setAudioSheetOpen(true)}
             hapticsEnabled={preferences.hapticsEnabled}
           />
@@ -117,6 +118,8 @@ export default function ProfileLabHubScreen() {
             </AppText>
           ) : null}
         </View>
+
+        <AccountCard />
 
         <View
           style={[

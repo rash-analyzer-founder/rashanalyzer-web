@@ -3,9 +3,11 @@ import {
   ActivityIndicator,
   Modal,
   Pressable,
+  Platform,
   ScrollView,
   StyleSheet,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,7 +17,7 @@ import {
   ChevronRight,
   Minus,
   Plus,
-  SlidersHorizontal,
+  Settings,
   Volume2,
   VolumeX,
 } from 'lucide-react-native';
@@ -50,6 +52,8 @@ export default function GameReviewScreen() {
   const router = useRouter();
   const { colors } = useAppTheme();
   const { preferences, updatePreferences } = useAppState();
+  const { width } = useWindowDimensions();
+  const desktopLayout = Platform.OS === 'web' && width >= 980;
 
   const [report, setReport] = useState<GameReviewReport | null>(null);
   const [sourcePgn, setSourcePgn] = useState<string | null>(null);
@@ -148,6 +152,31 @@ export default function GameReviewScreen() {
     };
   }, [analysisAttempt, analysisDepth, engineReady, sourcePgn]);
 
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !report) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]'))
+      ) {
+        return;
+      }
+
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        setMoveIndex((index) => Math.max(-1, index - 1));
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        setMoveIndex((index) => Math.min(report.moves.length - 1, index + 1));
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [report]);
+
   const openLicense = async () => {
     setLicenseError(null);
     try {
@@ -179,6 +208,32 @@ export default function GameReviewScreen() {
     progress && progress.totalPlies > 0
       ? `Analyzing ply ${Math.min(progress.completedPlies + 1, progress.totalPlies)} of ${progress.totalPlies} at depth ${analysisDepth}...`
       : `Starting Stockfish at depth ${analysisDepth}...`;
+  const moveList = report?.moves.map((move, index) => {
+    const isSelected = index === moveIndex;
+    return (
+      <Pressable
+        key={`${move.ply}-${move.uci}`}
+        accessibilityRole="button"
+        accessibilityLabel={`Go to move ${move.ply}: ${move.san}`}
+        onPress={() => setMoveIndex(index)}
+        style={[
+          styles.moveChip,
+          {
+            backgroundColor: isSelected ? colors.brandSecondary : colors.bgSurface,
+            borderColor: isSelected ? colors.brandSecondaryShadow : colors.borderSubtle,
+          },
+        ]}
+      >
+        <AppText
+          variant="label"
+          weight="semibold"
+          color={isSelected ? '#FFFFFF' : colors.textPrimary}
+        >
+          {Math.ceil(move.ply / 2)}{move.color === 'w' ? '.' : '...'} {move.san}
+        </AppText>
+      </Pressable>
+    );
+  });
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bgCanvas }]}>
@@ -225,7 +280,7 @@ export default function GameReviewScreen() {
           onPress={() => setAudioSheetOpen(true)}
           style={[styles.iconBtn, { backgroundColor: colors.bgSurface }]}
         >
-          <SlidersHorizontal size={18} color={colors.textPrimary} />
+          <Settings size={18} color={colors.textPrimary} />
         </Pressable>
       </View>
 
@@ -271,199 +326,191 @@ export default function GameReviewScreen() {
 
         {report ? (
           <>
-            <View style={styles.depthCard}>
-              <View style={{ flex: 1 }}>
-                <AppText variant="label" weight="bold">
-                  Stockfish 19 Lite • Depth {report.depth}
-                </AppText>
-                <AppText variant="caption" muted>
-                  Offline engine analysis
-                </AppText>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Lower Stockfish depth"
-                disabled={analysisDepth <= 8}
-                onPress={() => setAnalysisDepth((depth) => Math.max(8, depth - 2))}
-                style={[
-                  styles.depthButton,
-                  { backgroundColor: colors.bgElevated, opacity: analysisDepth <= 8 ? 0.45 : 1 },
-                ]}
-              >
-                <Minus size={18} color={colors.textPrimary} />
-              </Pressable>
-              <AppText variant="meta" accent="inter" weight="bold">
-                {analysisDepth}
-              </AppText>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Increase Stockfish depth"
-                disabled={analysisDepth >= 16}
-                onPress={() => setAnalysisDepth((depth) => Math.min(16, depth + 2))}
-                style={[
-                  styles.depthButton,
-                  { backgroundColor: colors.bgElevated, opacity: analysisDepth >= 16 ? 0.45 : 1 },
-                ]}
-              >
-                <Plus size={18} color={colors.textPrimary} />
-              </Pressable>
-            </View>
-
-            <ChessBoard
-              fen={currentMove?.fenAfter ?? STARTING_FEN}
-              interactive={false}
-            />
-
-            <View
-              style={[
-                styles.evalCard,
-                { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle },
-              ]}
-            >
-              <View style={styles.evalSummary}>
-                <AppText variant="label" weight="bold">
-                  White {currentWinPct?.toFixed(1) ?? '—'}%
-                </AppText>
-                <AppText variant="caption" muted>
-                  {moveIndex < 0 ? 'Starting position' : `After ${currentMove?.san}`}
-                </AppText>
-                <AppText variant="label" weight="bold">
-                  Black {currentWinPct === undefined ? '—' : (100 - currentWinPct).toFixed(1)}%
-                </AppText>
-              </View>
-              <View style={[styles.winBar, { backgroundColor: colors.bgElevated }]}>
-                <View
-                  style={[
-                    styles.winBarWhite,
-                    {
-                      width: `${currentWinPct ?? 50}%`,
-                      backgroundColor: colors.textPrimary,
-                    },
-                  ]}
-                />
-              </View>
-              <EvaluationGraph
-                values={report.evalSeries}
-                selectedIndex={moveIndex + 1}
-                color={colors.brandSecondary}
-                mutedColor={colors.borderSubtle}
-              />
-            </View>
-
-            {currentMove ? (
-              <View
-                style={[
-                  styles.coachCard,
-                  { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle },
-                ]}
-              >
-                <FigmaAsset name="coach_thinking" size={44} />
-                <View style={{ flex: 1, gap: 4 }}>
-                  <View style={styles.badgeRow}>
-                    <View style={[styles.badge, { backgroundColor: badgeColor }]}>
-                      <AppText variant="meta" weight="bold" color="#FFFFFF">
-                        {currentMove.classification.toUpperCase()}
-                      </AppText>
-                    </View>
-                    <AppText variant="label" accent="inter" weight="bold">
-                      {Math.ceil(currentMove.ply / 2)}{currentMove.color === 'w' ? '.' : '...'}{' '}
-                      {currentMove.san}
+            <View style={desktopLayout ? styles.reviewLayout : undefined}>
+              <View style={desktopLayout ? styles.boardColumn : undefined}>
+                <View style={styles.depthCard}>
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="label" weight="bold">
+                      Stockfish 19 Lite • Depth {report.depth}
+                    </AppText>
+                    <AppText variant="caption" muted>
+                      Offline engine analysis
                     </AppText>
                   </View>
-                  <AppText variant="body">{currentMove.coachLine}</AppText>
-                  <AppText variant="caption" muted>
-                    Best move: {currentMove.bestMoveSan} • Move accuracy: {currentMove.accuracy}%
-                  </AppText>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Speak coach explanation"
-                  onPress={() =>
-                    void voiceEngine.speak(currentMove.coachLine, {
-                      voiceEnabled: preferences.voiceEnabled,
-                      speed: preferences.voiceSpeed,
-                    })
-                  }
-                  style={[styles.iconBtn, { backgroundColor: colors.bgElevated }]}
-                >
-                  <Volume2 size={18} color={colors.brandPrimary} />
-                </Pressable>
-              </View>
-            ) : null}
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.moveList}
-            >
-              {report.moves.map((move, index) => {
-                const isSelected = index === moveIndex;
-                return (
                   <Pressable
-                    key={`${move.ply}-${move.uci}`}
                     accessibilityRole="button"
-                    accessibilityLabel={`Go to move ${move.ply}: ${move.san}`}
-                    onPress={() => setMoveIndex(index)}
+                    accessibilityLabel="Lower Stockfish depth"
+                    disabled={analysisDepth <= 8}
+                    onPress={() => setAnalysisDepth((depth) => Math.max(8, depth - 2))}
                     style={[
-                      styles.moveChip,
+                      styles.depthButton,
                       {
-                        backgroundColor: isSelected ? colors.brandSecondary : colors.bgSurface,
-                        borderColor: isSelected ? colors.brandSecondaryShadow : colors.borderSubtle,
+                        backgroundColor: colors.bgElevated,
+                        opacity: analysisDepth <= 8 ? 0.45 : 1,
                       },
                     ]}
                   >
-                    <AppText
-                      variant="label"
-                      weight="semibold"
-                      color={isSelected ? '#FFFFFF' : colors.textPrimary}
-                    >
-                      {Math.ceil(move.ply / 2)}{move.color === 'w' ? '.' : '...'} {move.san}
-                    </AppText>
+                    <Minus size={18} color={colors.textPrimary} />
                   </Pressable>
-                );
-              })}
-            </ScrollView>
+                  <AppText variant="meta" accent="inter" weight="bold">
+                    {analysisDepth}
+                  </AppText>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Increase Stockfish depth"
+                    disabled={analysisDepth >= 16}
+                    onPress={() => setAnalysisDepth((depth) => Math.min(16, depth + 2))}
+                    style={[
+                      styles.depthButton,
+                      {
+                        backgroundColor: colors.bgElevated,
+                        opacity: analysisDepth >= 16 ? 0.45 : 1,
+                      },
+                    ]}
+                  >
+                    <Plus size={18} color={colors.textPrimary} />
+                  </Pressable>
+                </View>
 
-            <View style={styles.navRow}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Previous move"
-                disabled={moveIndex < 0}
-                onPress={() => setMoveIndex((index) => Math.max(-1, index - 1))}
-                style={[
-                  styles.stepBtn,
-                  {
-                    backgroundColor: colors.bgSurface,
-                    borderColor: colors.borderSubtle,
-                    opacity: moveIndex < 0 ? 0.45 : 1,
-                  },
-                ]}
-              >
-                <ChevronLeft size={22} color={colors.textPrimary} />
-                <AppText variant="label">Prev</AppText>
-              </Pressable>
-              <AppText variant="label" accent="inter" weight="bold">
-                {moveIndex < 0 ? 'Start position' : `Ply ${moveIndex + 1} / ${report.moves.length}`}
-              </AppText>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Next move"
-                disabled={moveIndex >= report.moves.length - 1}
-                onPress={() =>
-                  setMoveIndex((index) => Math.min(report.moves.length - 1, index + 1))
-                }
-                style={[
-                  styles.stepBtn,
-                  {
-                    backgroundColor: colors.bgSurface,
-                    borderColor: colors.borderSubtle,
-                    opacity: moveIndex >= report.moves.length - 1 ? 0.45 : 1,
-                  },
-                ]}
-              >
-                <AppText variant="label">Next</AppText>
-                <ChevronRight size={22} color={colors.textPrimary} />
-              </Pressable>
+                <ChessBoard
+                  fen={currentMove?.fenAfter ?? STARTING_FEN}
+                  interactive={false}
+                />
+
+                <View
+                  style={[
+                    styles.evalCard,
+                    { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle },
+                  ]}
+                >
+                  <View style={styles.evalSummary}>
+                    <AppText variant="label" weight="bold">
+                      White {currentWinPct?.toFixed(1) ?? '—'}%
+                    </AppText>
+                    <AppText variant="caption" muted>
+                      {moveIndex < 0 ? 'Starting position' : `After ${currentMove?.san}`}
+                    </AppText>
+                    <AppText variant="label" weight="bold">
+                      Black {currentWinPct === undefined ? '—' : (100 - currentWinPct).toFixed(1)}%
+                    </AppText>
+                  </View>
+                  <View style={[styles.winBar, { backgroundColor: colors.bgElevated }]}>
+                    <View
+                      style={[
+                        styles.winBarWhite,
+                        {
+                          width: `${currentWinPct ?? 50}%`,
+                          backgroundColor: colors.textPrimary,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <EvaluationGraph
+                    values={report.evalSeries}
+                    selectedIndex={moveIndex + 1}
+                    color={colors.brandSecondary}
+                    mutedColor={colors.borderSubtle}
+                  />
+                </View>
+
+                {currentMove ? (
+                  <View
+                    style={[
+                      styles.coachCard,
+                      { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle },
+                    ]}
+                  >
+                    <FigmaAsset name="coach_thinking" size={44} />
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <View style={styles.badgeRow}>
+                        <View style={[styles.badge, { backgroundColor: badgeColor }]}>
+                          <AppText variant="meta" weight="bold" color="#FFFFFF">
+                            {currentMove.classification.toUpperCase()}
+                          </AppText>
+                        </View>
+                        <AppText variant="label" accent="inter" weight="bold">
+                          {Math.ceil(currentMove.ply / 2)}
+                          {currentMove.color === 'w' ? '.' : '...'} {currentMove.san}
+                        </AppText>
+                      </View>
+                      <AppText variant="body">{currentMove.coachLine}</AppText>
+                      <AppText variant="caption" muted>
+                        Best move: {currentMove.bestMoveSan} • Move accuracy: {currentMove.accuracy}%
+                      </AppText>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Speak coach explanation"
+                      onPress={() =>
+                        void voiceEngine.speak(currentMove.coachLine, {
+                          voiceEnabled: preferences.voiceEnabled,
+                          speed: preferences.voiceSpeed,
+                        })
+                      }
+                      style={[styles.iconBtn, { backgroundColor: colors.bgElevated }]}
+                    >
+                      <Volume2 size={18} color={colors.brandPrimary} />
+                    </Pressable>
+                  </View>
+                ) : null}
+              </View>
+
+              <View style={desktopLayout ? styles.movesColumn : undefined}>
+                <AppText variant="subtitle" weight="bold">Moves</AppText>
+                {desktopLayout ? (
+                  <ScrollView
+                    style={styles.desktopMoveList}
+                    contentContainerStyle={styles.moveList}
+                    showsVerticalScrollIndicator
+                  >
+                    {moveList}
+                  </ScrollView>
+                ) : (
+                  <View style={styles.moveList}>{moveList}</View>
+                )}
+
+                <View style={styles.navRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Previous move"
+                    disabled={moveIndex < 0}
+                    onPress={() => setMoveIndex((index) => Math.max(-1, index - 1))}
+                    style={[
+                      styles.stepBtn,
+                      {
+                        backgroundColor: colors.bgSurface,
+                        borderColor: colors.borderSubtle,
+                        opacity: moveIndex < 0 ? 0.45 : 1,
+                      },
+                    ]}
+                  >
+                    <ChevronLeft size={22} color={colors.textPrimary} />
+                    <AppText variant="label">Prev</AppText>
+                  </Pressable>
+                  <AppText variant="label" accent="inter" weight="bold">
+                    {moveIndex < 0 ? 'Start position' : `Ply ${moveIndex + 1} / ${report.moves.length}`}
+                  </AppText>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Next move"
+                    disabled={moveIndex >= report.moves.length - 1}
+                    onPress={() =>
+                      setMoveIndex((index) => Math.min(report.moves.length - 1, index + 1))
+                    }
+                    style={[
+                      styles.stepBtn,
+                      {
+                        backgroundColor: colors.bgSurface,
+                        borderColor: colors.borderSubtle,
+                        opacity: moveIndex >= report.moves.length - 1 ? 0.45 : 1,
+                      },
+                    ]}
+                  >
+                    <AppText variant="label">Next</AppText>
+                    <ChevronRight size={22} color={colors.textPrimary} />
+                  </Pressable>
+                </View>
+              </View>
             </View>
           </>
         ) : null}
@@ -600,7 +647,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  body: { padding: Spacing.lg, gap: Spacing.lg },
+  body: {
+    width: '100%',
+    maxWidth: 1440,
+    alignSelf: 'center',
+    padding: Spacing.lg,
+    gap: Spacing.lg,
+  },
+  reviewLayout: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.xl },
+  boardColumn: { flex: 1, minWidth: 0, gap: Spacing.lg },
+  movesColumn: { width: 320, maxWidth: '36%', gap: Spacing.md },
+  desktopMoveList: { maxHeight: 560 },
   statusCard: {
     borderWidth: 2,
     borderRadius: Radii.lg,
@@ -653,9 +710,10 @@ const styles = StyleSheet.create({
   },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   badge: { borderRadius: Radii.pill, paddingHorizontal: 8, paddingVertical: 2 },
-  moveList: { gap: Spacing.sm },
+  moveList: { gap: Spacing.sm, paddingBottom: Spacing.xs },
   moveChip: {
-    minHeight: 40,
+    width: '100%',
+    minHeight: 44,
     justifyContent: 'center',
     borderWidth: 2,
     borderRadius: Radii.md,

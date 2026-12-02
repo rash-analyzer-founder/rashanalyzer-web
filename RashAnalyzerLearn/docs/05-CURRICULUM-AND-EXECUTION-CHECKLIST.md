@@ -2,14 +2,14 @@
 
 ## 1. Why a Block + Shared `vars` Architecture?
 
-RashAnalyzer's curriculum spans **12 departments + Chess** and will grow continuously. Creating custom screens, bespoke React components, or heavy PNG diagrams per lesson does not scale.
+RashAnalyzer's curriculum spans **12 departments + Chess** and will grow continuously. Creating custom screens, bespoke React components, or heavy PNG diagrams per lesson does not scale. The current renderer is a starter implementation, not the full catalog described by the long-term curriculum vision.
 
 Instead:
 - Every **Lesson** contains **Pages (`LessonPage[]`)**.
 - Every **Page** declares:
   1. `vars`: Initial key-value state for that page (`Record<string, number | string | boolean>`).
   2. `blocks`: An ordered stack of **reusable premade Blocks** that read and update `vars`.
-- **Zero static images required** for most math, physics, CS, and chess lessons—graphs, triangles, equations, step traces, and chessboards render procedurally from JSON!
+- **Zero static images required** for supported lesson blocks—equations, the current line graph, code traces, and chessboards can render from lesson data.
 
 ---
 
@@ -20,17 +20,21 @@ Instead:
 | `coach` | Yes (`{{var}}` text) | No | Mascot/Coach card with `mood`, `text`, **`voice: boolean`**, `autoSpeak?: boolean`. Silent when `voice: false`, with an explicit `Volume2` button if user wants to hear it. |
 | `text` | Yes (`{{var}}`) | No | Rich explanation/callout (`tone: 'neutral' \| 'tip' \| 'warning'`). |
 | `equation` | Yes (`{{var}}`) | No | Clean highlighted formula/math card (`expr`, `caption?`). |
-| `graph` | Yes (`fn` uses `vars`) | Optional tap | Procedural SVG 2D coordinate plane plotting functions (`m * x + b`, `a * x^2 + b * x + c`), points, or vectors live as sliders move. |
-| `geometry_canvas` | Yes | No | Procedural SVG diagrams (triangles, angles, ray optics, basic circuit loops) driven by `vars`. |
-| `sliders` | Yes | **Yes** | Bound sliders, steppers, or boolean toggles (`controls: [{ var, label, min, max, step }]`). |
-| `chess_board` | Yes (`fen` or `pgn` + `stepVar`) | **Yes** | Interactive OR step-controlled 8×8 board (`mode: 'demo' \| 'puzzle'`, `stepVar`, `highlights`, `arrows`, `acceptedMovesUci`). |
-| `code_trace` | Yes (`stepVar`) | **Yes** | Displays code (`JetBrains Mono`) with active line highlight + live variable table. |
-| `mcq` | Yes (`{{var}}`) | Optional | Multiple choice question block. |
-| `match` | No | No | Two-column tap-to-match pairs. |
-| `fill_blank` | No | No | Sentence segments + tappable word bank. |
-| `order_builder` | No | No | Tap/reorder algebraic steps or code lines. |
-| `var_assertion` | Yes (validates `vars`) | No | Check button validating live `vars` against a condition (e.g., `"Set slider m so the line passes through (2, 7)"`, expression `m * 2 + b === 7`!). |
-| `custom` | Optional | Optional | Escape hatch (`componentKey`, `props`) for rare specialized labs. |
+| `graph` | Yes (current renderer reads `vars.m` and `vars.b`) | No | Current implementation draws a static SVG line for `y = m * x + b` and an optional static target marker. It does not evaluate arbitrary `fn` expressions or support draggable points yet. |
+| `sliders` | Yes | **Yes** | Current controls are plus/minus steppers (`controls: [{ var, label, min, max, step }]`), not draggable sliders or boolean toggles. |
+| `chess_board` | Yes (`fens` + optional `stepVar`) | No | Demo mode displays a selected FEN; puzzle mode accepts moves and checks `acceptedMovesUci`. |
+| `code_trace` | Yes (`stepVar`) | No | Displays code lines with an optional active-line highlight. |
+| `mcq` | Yes (`{{var}}`) | No | Multiple choice question block. |
+| `var_assertion` | Yes (validates `vars`) | No | Check button compares configured shared-var values (for example, `m: 2` and `b: 2`). |
+| `custom` | No | No | Placeholder block; custom component dispatch is not implemented. |
+
+The renderer currently supports these ten block types: `coach`, `text`, `equation`, `graph`, `sliders`, `chess_board`, `code_trace`, `var_assertion`, `mcq`, and `custom`. `geometry_canvas`, `match`, `fill_blank`, and `order_builder` are curriculum ideas only; they are not current `LessonBlock` types.
+
+### Block Customization Backlog
+
+- Extend graph configuration to support draggable data points bound to shared page `vars`; define bounds, snapping/step behavior, and accessible non-drag controls as part of implementation.
+- Keep graph visuals, equations, coach text, and assertions in sync when a point changes.
+- Add a general expression/series model only when its input and evaluation rules are specified; the current renderer ignores the graph block's `fn` field and draws the linear slope demo from `m` and `b`.
 
 ---
 
@@ -117,17 +121,29 @@ Instead:
 
 ## 5. Master Build Checklist (`v1.1` → `v2.0`)
 
-### `v1.1` — Core Foundation
-- [ ] Local-first onboarding screen (`src/app/onboarding.tsx`: Name + optional tier/course/English toggle).
-- [ ] Upgrade Lesson Player to `BlockPageRenderer` + `PageVarsContext` (`coach` with `voice: true/false`, `equation`, `graph`, `sliders`, `var_assertion`, `mcq`, `match`, `fill_blank`, `order_builder`, `chess_board`).
-- [ ] Auto-resume mid-lesson via SQLite `lesson_drafts` + Reset Block button.
-- [ ] Winding S-curve path connectors + unlockable Unit Chests + Practice Hub wired to `mistake_bank`.
+### Current Core Foundation
+- [ ] Local-first onboarding screen (`src/app/onboarding.tsx` is not present in the current app); the seeded local learner can use the app without an account.
+- [x] Lesson Player renders `LessonPage[]` through `BlockPageRenderer` with per-page shared `vars`; supported block types are listed above.
+- [x] Auto-resume mid-lesson via SQLite `lesson_drafts`; the renderer has a page-value Reset control.
+- [x] Practice has an authored set of eight harder cross-subject challenges and a local weak-spot retry queue backed by `mistake_bank`; mixed sessions include up to three weak spots.
+- [ ] Full authored practice coverage, SM-2 scheduling, and chess-review mistake-to-puzzle generation remain future work. Generated unit review activities reuse existing lesson content and are not a complete authored curriculum.
+- [x] Course-section headers, structured unit activity paths, local chest/trophy claims, accuracy-weighted XP, amber answer feedback, and explicit gear/settings controls are implemented.
 - [ ] Special fonts (`Space Grotesk` + `JetBrains Mono`) added cleanly to `_layout.tsx` & `tokens.ts` alongside `Lexend Deca` & `Inter`.
 
+### Learn Structure & Reward Follow-up
+
+- [x] Separate course-section headers from units; units remain the lesson/reward groups.
+- [x] Show unit activity paths with chest and trophy claim states and explicit completion gating.
+- [x] Use an S-shaped Learn path and distinct icons for challenge mix, weak-spot review, practical, lightning-round, and review activities.
+- [x] Award modest accuracy-weighted XP; repeat completions only award a best-accuracy improvement.
+- [x] Describe pending SQLite outbox events as waiting to sync rather than asserting the device is offline.
+- [ ] Distinguish device connectivity from backend availability and pending-event state in a future dedicated status UI.
+
 ### `v1.2` — Separate Backend, Auto Lesson Sync & Backup
-- [ ] Scaffold `rashanalyzer-backend/` (auth, sync push/pull, lesson pack manifest, leaderboards).
+- [x] Scaffold `rashanalyzer-backend/` with username/password accounts, session auth, idempotent lesson progress ingest, XP and weekly leagues.
 - [ ] Implement `packManager.ts` ("Sync to Get Lessons") downloading changed JSON packs into `lesson_packs`.
-- [ ] Add optional **Cloud Account + Google Link** & local `.rashbackup` export/import.
+- [ ] Add optional Google linking/recovery, account merge and local `.rashbackup` export/import. Current password accounts do not yet provide cloud restore.
+- [ ] Deploy the backend with HTTPS, persistent backups and server-verifiable completion rules before treating leagues as public/cheat-resistant.
 
 ### `v1.3` — Chess Course, Arena & Online Play
 - [ ] Upgrade `ChessBoard.tsx` (drag-and-drop, promotion picker, Figma SVG pieces, coordinates).

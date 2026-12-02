@@ -10,6 +10,14 @@ Because RashAnalyzer's curriculum is large and members frequently collaborate of
 - **Offline-First Persistence + Zero-Friction Local Accounts** (with optional Google backup linking).
 - **Thoughtful Quality-of-Life (QoL)** polish across every workflow.
 
+## Current Implementation Snapshot
+
+- **Available:** local SQLite progress, resumable lesson drafts, composable lesson blocks, starter Hyper-Math/Chess demos, structured S-shaped unit paths, mixed challenge/weak-spot practice, accuracy-weighted XP, one-time local chest/trophy gem claims, and optional username/password accounts. Users can choose to remember their username; passwords are never stored.
+- **Available with the separately started backend:** authenticated progress sync, persistent account profiles, weekly XP leagues with divisions capped at 30 members, and live standings updates.
+- **Still planned:** deployed cloud accounts, Google linking/recovery, OTA lesson packs, server-verified completions, full authored curriculum/practice coverage, and online chess/football features. See [06-BACKEND-AND-FOOTBALL.md](./06-BACKEND-AND-FOOTBALL.md) for backend limits.
+
+The current UI is a functional prototype; defer a broad visual redesign until Figma work is provided.
+
 ---
 
 ## 2. Account & Identity Model (Zero Forced Login)
@@ -42,6 +50,9 @@ Inside **Profile / Lab Hub → Account Backup**, users can optionally:
 | **Battery & Thermal Guard** | Stockfish Game Review automatically lowers depth (e.g., depth 12 → 9) or pauses background scan if battery is low or user backgrounds the screen. |
 | **Colorblind + Audio Parity** | Correct/wrong states never rely on color alone—always pair with Lucide icons (`CheckCircle2`, `AlertCircle`), explicit labels, and optional haptics. |
 | **Quick Explicit Controls** | Dedicated `Volume2`/`VolumeX` and `SlidersHorizontal` buttons in every active screen header—never hidden tap gestures. |
+| **Mixed Practice** | A session combines authored challenge questions with a small number of saved weak spots. A separate review session clears weak spots after a correct retry. |
+| **Remembered Username** | With the user's choice, save only the username for the next sign-in. Persist the session token separately; never persist the password. |
+| **Chess Move Review** | Wide screens show the board beside a vertically scrollable move list; phones keep the list in the page flow. Prev/Next buttons and web left/right keys move through the game. |
 
 ---
 
@@ -58,7 +69,7 @@ Inside **Profile / Lab Hub → Account Backup**, users can optionally:
 - Launch **separate RashAnalyzer Backend** (`rashanalyzer-backend/`).
 - **OTA Lesson Pack Sync**: Auto-fetch new/updated JSON courses & lessons into SQLite on Wi-Fi/data.
 - Optional **RashAnalyzer Cloud Account + Google Account Link** (phone-explosion backup + merge).
-- Practice Hub (`mistake_bank` + SM-2 spaced repetition), Weekly Leagues, Streak Freezes, Gem Shop.
+- Practice Hub with authored challenge mixes and saved weak-spot retries, Weekly Leagues, Streak Freezes, Gem Shop. SM-2 spaced repetition remains planned.
 
 ### `v1.3` — Chess Course, Arena & Online Matches
 - Full `chess_board` interactive & scripted-demo block (e.g., *Double Bishop Checkmate* lesson built purely with blocks + `vars`!).

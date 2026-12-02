@@ -13,7 +13,7 @@ The app pairs **Duolingo's tactile 3D-pressable interface** with RashAnalyzer's 
 | `brandSecondaryShadow` | `#0369A1` | `#0284C7` | 3D bottom lip for secondary controls |
 | `xpGold` | `#F59E0B` | `#FBBF24` | XP badges, chests, mastery crowns, Legendary nodes |
 | `streakAmber` | `#F97316` | `#FB923C` | Daily streak flame |
-| `heartCoral` | `#EF4444` | `#F87171` | Hearts, wrong answer feedback, Blunder badge |
+| `heartCoral` | `#EF4444` | `#F87171` | Hearts, chess Blunder badge |
 | `gemCyan` | `#06B6D4` | `#22D3EE` | Gems currency & shop |
 | `pitchEmerald` | `#10B981` | `#059669` | Football tab pitch highlights & live match indicator |
 | `bgCanvas` | `#FFFFFF` | `#0F172A` | Main screen background |
@@ -70,7 +70,7 @@ The font mix is intentional—clean and readable across long lessons while givin
 |---|---|---|
 | **Bottom Tabs** | Learn / Practice / Chess / Football (v1.7) / Leagues / Lab Hub | `Compass`, `Target`, `Swords`, `Goal` (or `Shield`), `Trophy`, `User` |
 | **Top HUD** | Course Pill / Streak / Gems / Hearts / Sync | `ChevronDown`, `Flame`, `Gem`, `Heart`, `CloudCheck` / `CloudUpload` / `WifiOff` |
-| **Audio & QoL** | Mute / Settings / Reset Block / Hint / Backup | `Volume2`/`VolumeX`, `SlidersHorizontal`, `RotateCcw`, `Lightbulb`, `Download` |
+| **Audio & QoL** | Mute / Settings / Reset Block / Hint / Backup | `Volume2`/`VolumeX`, `Settings`, `RotateCcw`, `Lightbulb`, `Download` |
 | **Lesson & Blocks** | Sliders / Graph / Code / Check / Wrong | `Sliders`, `TrendingUp`, `Code2`, `CheckCircle2`, `AlertCircle` |
 | **Chess & Review** | Flip / Step Nav / Eval Bar / Clone Bot | `ArrowUpDown`, `ChevronLeft`/`ChevronRight`, `BarChart3`, `Bot`, `Sparkles` |
 | **Football (v1.7–2.0)** | Live Stream / Whistle / Card / Standings | `Radio`, `Timer`, `Square` (colored), `ListOrdered`, `PlayCircle` |
@@ -88,3 +88,19 @@ Keep bespoke artwork in `assets/figma/` and render via `src/components/ui/FigmaA
 - **`departments/`**: Optional department badges (not required—procedural blocks handle lesson visuals!)
 
 **Zero-Breakage Rule**: Every `FigmaAsset` slot renders a clean Lucide/SVG fallback until you drop the exported Figma file into `assets/figma/` and map it in `FigmaAsset.tsx`.
+
+## 6. Next UI Pass — Awaiting Figma Work
+
+The current screens are a working prototype; do not treat their layout as the final design. Defer a broad visual redesign until Figma work is provided. Carry these product requirements into that pass:
+
+- Use course-section headers; do not present each unit as a section header. Each unit should end with its chest and trophy/reward state.
+- Continue refining the accuracy-weighted XP presentation; local and server awards now use modest accuracy scaling, with only best-accuracy improvements earning additional XP.
+- Lesson-answer feedback now uses the XP-gold accent and supportive copy/icons instead of a red wrong-answer panel.
+- The Learn banner currently describes queued sync events, not device connectivity or backend availability. Keep these states distinct in a later UI pass.
+- The Learn path uses a repeating S-shaped alignment and distinct Lucide icons for challenge mix, weak-spot review, practical, lightning-round, and review activities. Keep the icons and category meanings consistent when replacing the prototype layout.
+- Practice should feel like a varied challenge set, not just a mistake retry list. Keep saved weak spots available as a separate review action and never present a wrong answer as a harsh failure.
+- The account form has an explicit “Remember username” switch; it must never save a password. Leagues should show standings or a concise profile sign-in prompt, not lesson recommendations or implementation explanations.
+- On wide web layouts, Chess Game Review keeps the move list visible beside the board. On phones, the move list stays in the vertical page flow; visible Prev/Next controls remain available, with left/right keyboard shortcuts on web.
+- Make lesson graph blocks more configurable, including directly draggable graph points with explicit, accessible controls.
+
+Keep the existing typography, accessibility, and explicit-control rules as implementation constraints unless the Figma direction explicitly revises them.

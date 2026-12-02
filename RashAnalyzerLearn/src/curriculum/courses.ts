@@ -1,4 +1,4 @@
-import type { Course, Lesson } from './types';
+import type { Course, Lesson, Unit, UnitPathItem } from './types';
 
 export const COURSES: Course[] = [
   {
@@ -9,6 +9,14 @@ export const COURSES: Course[] = [
     description: 'RashAnalyzer Hyper-Math foundations from number systems to calculus.',
     accentColor: '#22C55E',
     isFlagship: true,
+    sections: [
+      {
+        id: 'hm_numbers_algebra',
+        title: 'Number Sense & Algebra',
+        subtitle: 'Build foundations, then connect equations to graphs',
+        unitIds: ['hm_u1', 'hm_u2'],
+      },
+    ],
     units: [
       {
         id: 'hm_u1',
@@ -186,6 +194,14 @@ export const COURSES: Course[] = [
     description: 'Binary, logic, algorithms, Python/TypeScript, and data structures.',
     accentColor: '#0EA5E9',
     isFlagship: true,
+    sections: [
+      {
+        id: 'csd_computing_fundamentals',
+        title: 'Computing Fundamentals',
+        subtitle: 'Understand how data and logic drive programs',
+        unitIds: ['csd_u1'],
+      },
+    ],
     units: [
       {
         id: 'csd_u1',
@@ -226,6 +242,14 @@ export const COURSES: Course[] = [
     description: 'Motion, forces, optics (Laslink prep), and circuits (Robosa prep).',
     accentColor: '#8B5CF6',
     isFlagship: true,
+    sections: [
+      {
+        id: 'physics_motion',
+        title: 'Motion & Measurement',
+        subtitle: 'Describe movement with quantities and units',
+        unitIds: ['phy_u1'],
+      },
+    ],
     units: [
       {
         id: 'phy_u1',
@@ -267,6 +291,14 @@ export const COURSES: Course[] = [
     description: 'Master piece moves, forks, pins, endgames, and analyze your games.',
     accentColor: '#16A34A',
     isFlagship: true,
+    sections: [
+      {
+        id: 'chess_tactics',
+        title: 'Tactics & Checkmate',
+        subtitle: 'Find forcing moves and coordinate your pieces',
+        unitIds: ['ch_u1'],
+      },
+    ],
     units: [
       {
         id: 'ch_u1',
@@ -347,6 +379,191 @@ export const COURSES: Course[] = [
   { id: 'history', departmentNumber: 11, title: 'History', shortTitle: 'History', description: 'Scientific and computing milestones.', accentColor: '#D97706', isFlagship: false, units: [] },
   { id: 'geo', departmentNumber: 12, title: 'Geography & Geology', shortTitle: 'Geography', description: 'Earth systems, mapping, and climate.', accentColor: '#14B8A6', isFlagship: false, units: [] },
 ];
+
+function copyPages(lessons: Lesson[], prefix: string) {
+  return lessons.flatMap((lesson, lessonIndex) =>
+    (lesson.pages ?? []).map((page, pageIndex) => {
+      const pagePrefix = `${prefix}_${lessonIndex}_${pageIndex}`;
+      return {
+        ...page,
+        id: `${pagePrefix}_${page.id}`,
+        vars: { ...page.vars },
+        blocks: page.blocks.map((block, blockIndex) => ({
+          ...block,
+          id: `${pagePrefix}_${blockIndex}_${block.id}`,
+        })),
+      };
+    })
+  );
+}
+
+function copyExercises(lessons: Lesson[], prefix: string, limit = Number.POSITIVE_INFINITY) {
+  return lessons
+    .flatMap((lesson) => lesson.exercises)
+    .slice(0, limit)
+    .map((exercise, index) => ({ ...exercise, id: `${prefix}_${index}_${exercise.id}` }));
+}
+
+function makeReviewLesson(
+  unit: Unit,
+  coreLessons: Lesson[],
+  activityKind: NonNullable<Lesson['activityKind']>,
+  title: string,
+  xpReward: number,
+  exerciseLimit = Number.POSITIVE_INFINITY,
+  timeLimitSeconds?: number,
+  idSuffix: string = activityKind
+): Lesson {
+  const id = `${unit.id}_${idSuffix}`;
+  const allExercises = copyExercises(coreLessons, id, exerciseLimit);
+  const usePagesForPractical = activityKind === 'practical' &&
+    coreLessons.some((lesson) => (lesson.pages?.length ?? 0) > 0);
+  return {
+    id,
+    title,
+    activityKind,
+    xpReward,
+    exercises: usePagesForPractical
+      ? []
+      : allExercises.length > 0
+        ? allExercises
+        : [],
+    pages:
+      usePagesForPractical || allExercises.length === 0
+        ? copyPages(coreLessons, id)
+        : [],
+    ...(timeLimitSeconds ? { timeLimitSeconds } : {}),
+  };
+}
+
+function buildUnitPath(unit: Unit): void {
+  const coreLessons = [...unit.lessons];
+  if (coreLessons.length === 0) return;
+
+  const generatedLessons = [
+    makeReviewLesson(
+      unit,
+      coreLessons,
+      'practical',
+      'Practical Challenge',
+      10,
+      2
+    ),
+    makeReviewLesson(
+      unit,
+      coreLessons,
+      'lightning_round',
+      'Lightning Round 1',
+      8,
+      3,
+      90,
+      'lightning_round_1'
+    ),
+    makeReviewLesson(
+      unit,
+      coreLessons,
+      'lightning_round',
+      'Lightning Round 2',
+      8,
+      3,
+      90,
+      'lightning_round_2'
+    ),
+    makeReviewLesson(unit, coreLessons, 'final_review', 'Final Review', 12, 5),
+    makeReviewLesson(unit, coreLessons, 'unit_review', 'Unit Review', 15),
+  ];
+  unit.lessons.push(...generatedLessons);
+
+  const path: UnitPathItem[] = [];
+  const coreIds: string[] = [];
+  const chestEvery = unit.chestEvery ?? 3;
+  for (const [index, lesson] of coreLessons.entries()) {
+    path.push({
+      id: `${unit.id}_path_${lesson.id}`,
+      title: lesson.title,
+      kind: 'lesson',
+      lessonId: lesson.id,
+      requiredLessonIds: index > 0 ? [coreLessons[index - 1].id] : [],
+    });
+    coreIds.push(lesson.id);
+    const lessonCount = index + 1;
+    if (lessonCount % chestEvery === 0) {
+      path.push({
+        id: `${unit.id}_chest_${lessonCount}`,
+        title: 'Unit Chest',
+        kind: 'chest',
+        afterLessonCount: lessonCount,
+        requiredLessonIds: coreIds.slice(),
+      });
+    }
+  }
+  if (coreLessons.length % chestEvery !== 0) {
+    path.push({
+      id: `${unit.id}_chest_${coreLessons.length}`,
+      title: 'Unit Chest',
+      kind: 'chest',
+      afterLessonCount: coreLessons.length,
+      requiredLessonIds: coreIds.slice(),
+    });
+  }
+
+  path.push(
+    {
+      id: `${unit.id}_practice_before`,
+      title: 'Challenge Mix',
+      kind: 'challenge_mix',
+      requiredLessonIds: coreIds.slice(),
+    },
+    {
+      id: `${unit.id}_practical`,
+      title: 'Practical Challenge',
+      kind: 'practical',
+      lessonId: `${unit.id}_practical`,
+      requiredLessonIds: coreIds.slice(),
+    },
+    ...[1, 2].map((round) => ({
+      id: `${unit.id}_lightning_${round}`,
+      title: `Lightning Round ${round}`,
+      kind: 'lightning_round' as const,
+      lessonId: `${unit.id}_lightning_round_${round}`,
+      requiredLessonIds: coreIds.slice(),
+    })),
+    {
+      id: `${unit.id}_final_review`,
+      title: 'Final Review',
+      kind: 'final_review',
+      lessonId: `${unit.id}_final_review`,
+      requiredLessonIds: coreIds.slice(),
+    },
+    {
+      id: `${unit.id}_practice_after`,
+      title: 'Weak Spot Review',
+      kind: 'weak_spot',
+      requiredLessonIds: coreIds.slice(),
+    },
+    {
+      id: `${unit.id}_unit_review`,
+      title: 'Unit Review',
+      kind: 'unit_review',
+      lessonId: `${unit.id}_unit_review`,
+      requiredLessonIds: coreIds.slice(),
+    },
+    {
+      id: `${unit.id}_trophy`,
+      title: 'Collect Unit Trophy',
+      kind: 'trophy',
+      lessonId: `${unit.id}_unit_review`,
+      requiredLessonIds: [...coreIds, `${unit.id}_unit_review`],
+    }
+  );
+  unit.path = path;
+}
+
+for (const course of COURSES) {
+  for (const unit of course.units) {
+    buildUnitPath(unit);
+  }
+}
 
 export function getCourseById(courseId: string): Course {
   return COURSES.find((c) => c.id === courseId) ?? COURSES[0];

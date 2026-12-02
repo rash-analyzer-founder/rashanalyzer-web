@@ -1,4 +1,5 @@
-import { getDatabase } from './schema';
+import { getDatabase, withDatabaseTransaction } from './schema';
+import { getAccountToken, getBackendUrl } from '@/api/backendClient';
 
 export type SyncEventType =
   | 'LESSON_COMPLETED'
@@ -77,7 +78,7 @@ export async function getPendingOutboxCount(): Promise<number> {
  * return to the queue so they can be retried.
  */
 export async function syncWithBackend(
-  backendUrl = process.env.EXPO_PUBLIC_BACKEND_URL || ''
+  backendUrl = getBackendUrl()
 ): Promise<SyncResult> {
   if (activeSync) return activeSync;
   activeSync = runSync(backendUrl).finally(() => {
@@ -96,10 +97,19 @@ async function runSync(backendUrl: string): Promise<SyncResult> {
       error: 'Sync backend is not configured.',
     };
   }
+  const token = await getAccountToken();
+  if (!token) {
+    return {
+      ok: false,
+      pushed: 0,
+      pendingRemaining,
+      error: 'Sign in to a RashAnalyzer account before syncing.',
+    };
+  }
 
   const db = await getDatabase();
   let batch: OutboxEvent[] = [];
-  await db.withExclusiveTransactionAsync(async (transaction) => {
+  await withDatabaseTransaction(db, async (transaction) => {
     await transaction.runAsync(
       `UPDATE sync_outbox SET status = 'pending' WHERE status = 'in_flight'`
     );
@@ -128,7 +138,10 @@ async function runSync(backendUrl: string): Promise<SyncResult> {
   try {
     const response = await fetch(`${backendUrl}/api/learn/sync/push`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify({ events: batch }),
     });
     if (!response.ok) {
@@ -146,7 +159,7 @@ async function runSync(backendUrl: string): Promise<SyncResult> {
     }
     const sentIds = new Set(batch.map((event) => event.event_id));
     const ackedIds = new Set(result.ackedIds.filter((id) => sentIds.has(id)));
-    await db.withExclusiveTransactionAsync(async (transaction) => {
+    await withDatabaseTransaction(db, async (transaction) => {
       for (const event of batch) {
         const acknowledged = ackedIds.has(event.event_id);
         await transaction.runAsync(
@@ -174,7 +187,7 @@ async function runSync(backendUrl: string): Promise<SyncResult> {
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Network unavailable.';
-    await db.withExclusiveTransactionAsync(async (transaction) => {
+    await withDatabaseTransaction(db, async (transaction) => {
       for (const item of batch) {
         await transaction.runAsync(
           `UPDATE sync_outbox
